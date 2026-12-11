@@ -12,7 +12,6 @@ const fields = [
 const htmlHeaders = {
   ...noStore,
   "Content-Type": "text/html; charset=utf-8",
-  "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   // "no-referrer" faria o navegador enviar "Origin: null" no formulário, e a conferência de origem do POST falharia.
   "Referrer-Policy": "same-origin",
 };
@@ -63,7 +62,13 @@ export async function GET(request: Request) {
     <p>Autoriza a leitura de dados financeiros da família. O ChatGPT poderá receber saldos, lançamentos, categorias, faturas, orçamentos e metas.</p>
     <p>Use uma chave dedicada a esta conexão. O valor da chave não será enviado ao ChatGPT.</p>
     <form method="post">${hidden}${choices}<button type="submit" formnovalidate name="decision" value="deny">Recusar</button></form>
-    <p>Revogue a conexão excluindo a chave dedicada em Ajustes.</p></main></body></html>`, { headers: htmlHeaders });
+    <p>Revogue a conexão excluindo a chave dedicada em Ajustes.</p></main></body></html>`, {
+    headers: {
+      ...htmlHeaders,
+      // Chromium aplica form-action também ao redirecionamento que sucede o POST.
+      "Content-Security-Policy": `default-src 'none'; form-action 'self' ${new URL(callback).origin}; frame-ancestors 'none'; base-uri 'none'`,
+    },
+  });
 }
 
 export async function POST(request: Request) {

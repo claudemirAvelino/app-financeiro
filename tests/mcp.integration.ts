@@ -85,6 +85,8 @@ test("MCP OAuth exige consentimento, PKCE e família, e permite rotação e revo
     assert.equal(new URL(signIn.headers.get("Location")!, app).searchParams.get("oauthReturn"), authorize.pathname + authorize.search);
     const consent = await fetch(authorize, { headers: { cookie } });
     assert.equal(consent.status, 200);
+    assert.equal(consent.headers.get("Referrer-Policy"), "same-origin");
+    assert.ok(consent.headers.get("Content-Security-Policy")?.includes(`form-action 'self' ${new URL(callback).origin};`));
     assert.match(await consent.text(), /Autorizar leitura/);
     const offsite = new URL(authorize);
     offsite.searchParams.set("redirect_uri", "https://wrong.example.test/callback");
@@ -96,6 +98,7 @@ test("MCP OAuth exige consentimento, PKCE e família, e permite rotação e revo
     assert.equal((await authorizePost(form)).status, 403);
     form.set("key_id", owner.key);
     assert.equal((await authorizePost(form, "https://wrong.example.test")).status, 403);
+    assert.equal((await authorizePost(form, "null")).status, 403);
     const approved = await authorizePost(form);
     assert.equal(approved.status, 303);
     const redirect = new URL(approved.headers.get("Location")!);
