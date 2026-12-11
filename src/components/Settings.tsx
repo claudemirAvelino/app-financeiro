@@ -105,7 +105,7 @@ function CategoryDialog({ category, kind, onClose }: { category?: CategoryOption
   );
 }
 
-export function RuleManager({ rules }: { rules: { id: string; pattern: string; categoryName: string; fixed?: boolean }[] }) {
+export function RuleManager({ rules }: { rules: { id: string; pattern: string; categoryName: string; fixed?: boolean; fixedInstallments?: boolean }[] }) {
   const { categories } = useAppData();
   const { onSubmit, pending, error } = useFormAction(addRule, (form) => form.reset());
   const [, start] = useTransition();
@@ -117,7 +117,7 @@ export function RuleManager({ rules }: { rules: { id: string; pattern: string; c
             <li key={r.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1 truncate">
                 contém <b>“{r.pattern}”</b> → {r.categoryName}
-                {r.fixed && <span className="text-muted"> · custo fixo</span>}
+                {r.fixed && <span className="text-muted"> · custo fixo{r.fixedInstallments && " (inclusive parcelado)"}</span>}
               </span>
               <button type="button" className="btn btn-sm" aria-label={`Remover regra ${r.pattern}`} onClick={() => start(() => deleteRule(r.id))}>
                 Remover

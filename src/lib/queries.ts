@@ -264,7 +264,7 @@ export async function getGoals(householdId: string) {
 
 export async function getRules(householdId: string) {
   return db
-    .select({ id: rules.id, pattern: rules.pattern, categoryId: rules.categoryId, categoryName: categories.name, fixed: rules.fixed })
+    .select({ id: rules.id, pattern: rules.pattern, categoryId: rules.categoryId, categoryName: categories.name, fixed: rules.fixed, fixedInstallments: rules.fixedInstallments })
     .from(rules)
     .innerJoin(categories, eq(categories.id, rules.categoryId))
     .where(eq(rules.householdId, householdId))

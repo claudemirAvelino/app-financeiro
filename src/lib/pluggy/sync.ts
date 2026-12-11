@@ -37,11 +37,13 @@ async function categorizer(householdId: string) {
     const k = `${h.type}|${normalizeDescription(h.description)}`;
     if (!byDescription.has(k)) byDescription.set(k, h.categoryId!);
   }
-  const normRules = rules.map((r) => ({ pattern: normalizeDescription(r.pattern), categoryId: r.categoryId, fixed: r.fixed }));
+  const normRules = rules.map((r) => ({ pattern: normalizeDescription(r.pattern), categoryId: r.categoryId, fixed: r.fixed, always: r.fixedInstallments }));
   return (type: "income" | "expense", description: string): { categoryId: string | null; fixed: boolean } => {
     const nd = normalizeDescription(description);
     const rule = normRules.find((x) => nd.includes(x.pattern) && kindOf.get(x.categoryId) === type);
-    return { categoryId: rule?.categoryId ?? byDescription.get(`${type}|${nd}`) ?? null, fixed: rule?.fixed ?? false };
+    // Parcelamento é custo temporário, a não ser que a regra diga o contrário (seguro que renova).
+    const fixed = !!rule?.fixed && (rule.always || !looksLikeInstallment(description));
+    return { categoryId: rule?.categoryId ?? byDescription.get(`${type}|${nd}`) ?? null, fixed };
   };
 }
 
@@ -308,7 +310,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
           date: m.date,
           description: m.description,
           categoryId: m.cardPayment ? null : hint.categoryId,
-          fixed: !m.cardPayment && hint.fixed && !looksLikeInstallment(m.description),
+          fixed: !m.cardPayment && hint.fixed,
           paid: true,
           invoiceMonth: m.invoiceMonth,
           importHash: m.importHash,

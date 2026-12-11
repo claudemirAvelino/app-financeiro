@@ -35,6 +35,8 @@ const ruleSchema = z.object({
   kind: z.enum(["income", "expense"]),
   /** true = o que casa com a regra é custo fixo mensal (assinatura, seguro…). */
   fixed: z.boolean().default(false),
+  /** true = custo fixo mesmo quando parcelado (ex.: seguro que renova todo ano). */
+  fixedInstallments: z.boolean().default(false),
 });
 
 const txSchema = z.object({
@@ -139,8 +141,10 @@ export async function POST(request: Request) {
     const existing = await db.select().from(rules).where(eq(rules.householdId, hid));
     const dup = existing.some((x) => x.categoryId === cat.id && normalizeDescription(x.pattern) === pattern);
     const dupRule = existing.find((x) => x.categoryId === cat.id && normalizeDescription(x.pattern) === pattern);
-    if (!dupRule) await db.insert(rules).values({ householdId: hid, pattern: r.pattern, categoryId: cat.id, fixed: r.fixed });
-    else if (r.fixed && !dupRule.fixed) await db.update(rules).set({ fixed: true }).where(eq(rules.id, dupRule.id));
+    if (!dupRule) await db.insert(rules).values({ householdId: hid, pattern: r.pattern, categoryId: cat.id, fixed: r.fixed, fixedInstallments: r.fixedInstallments });
+    else if (r.fixed && (!dupRule.fixed || dupRule.fixedInstallments !== r.fixedInstallments)) {
+      await db.update(rules).set({ fixed: true, fixedInstallments: r.fixedInstallments }).where(eq(rules.id, dupRule.id));
+    }
     let marked = 0;
     let unmarked = 0;
     if (r.fixed) {
@@ -150,7 +154,8 @@ export async function POST(request: Request) {
         .from(transactions)
         .where(and(eq(transactions.householdId, hid), eq(transactions.type, r.kind)));
       const matches = all.filter((t) => normalizeDescription(t.description).includes(pattern));
-      const temporary = (t: (typeof all)[number]) => (t.parts ?? 1) > 1 || looksLikeInstallment(t.description);
+      const temporary = (t: (typeof all)[number]) =>
+        !r.fixedInstallments && ((t.parts ?? 1) > 1 || looksLikeInstallment(t.description));
       const hit = matches.filter((t) => !t.fixed && !temporary(t)).map((t) => t.id);
       const undo = matches.filter((t) => t.fixed && temporary(t)).map((t) => t.id);
       for (let i = 0; i < hit.length; i += 200) {

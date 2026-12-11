@@ -43,6 +43,13 @@
       "when": 1797017398965,
       "tag": "0005_cute_network",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797018577645,
+      "tag": "0006_cheerful_falcon",
+      "breakpoints": true
     }
   ]
 }

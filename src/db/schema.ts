@@ -215,6 +215,8 @@ export const rules = pgTable("rules", {
     .references(() => categories.id, { onDelete: "cascade" }),
   // true = o que casa com a regra é custo fixo mensal.
   fixed: boolean("fixed").notNull().default(false),
+  // true = vale também para parcelas (ex.: seguro parcelado que renova todo ano).
+  fixedInstallments: boolean("fixed_installments").notNull().default(false),
 });
 
 // Chaves de acesso à API (para cadastrar dados por fora do app). Guardamos só o hash.

@@ -1,0 +1,1 @@
+ALTER TABLE "rules" ADD COLUMN "fixed_installments" boolean DEFAULT false NOT NULL;
