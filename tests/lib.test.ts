@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseMoney, splitInstallments, centsToInput } from "../src/lib/money";
+import { addMonths, addMonthsToMonth, monthEnd, isISODate, addDays } from "../src/lib/dates";
+import { invoiceMonthFor, invoiceDueDate } from "../src/lib/cards";
+import { occurrencesBetween } from "../src/lib/recurrence";
+import { parseOFX } from "../src/lib/import/ofx";
+import { parseCSV } from "../src/lib/import/csv";
+import { decodeBankFile } from "../src/lib/import";
+
+test("parseMoney", () => {
+  assert.equal(parseMoney("1.234,56"), 123456);
+  assert.equal(parseMoney("1234.56"), 123456);
+  assert.equal(parseMoney("1,234.56"), 123456);
+  assert.equal(parseMoney("-R$ 12,00"), -1200);
+  assert.equal(parseMoney("R$ -12,00"), -1200);
+  assert.equal(parseMoney("(12,00)"), -1200);
+  assert.equal(parseMoney("50"), 5000);
+  assert.equal(parseMoney("1.234"), 123400);
+  assert.equal(parseMoney("12.5"), 1250);
+  assert.equal(parseMoney("-150.00"), -15000);
+  assert.equal(parseMoney("0,1"), 10);
+  assert.equal(parseMoney("19,99"), 1999);
+  assert.equal(parseMoney(""), null);
+  assert.equal(parseMoney("abc"), null);
+  assert.equal(centsToInput(123456), "1234,56");
+});
+
+test("splitInstallments soma o total", () => {
+  assert.deepEqual(splitInstallments(10000, 3), [3334, 3333, 3333]);
+  assert.deepEqual(splitInstallments(9000, 3), [3000, 3000, 3000]);
+});
+
+test("datas", () => {
+  assert.equal(addMonths("2026-01-31", 1), "2026-02-28");
+  assert.equal(addMonths("2026-12-15", 1), "2027-01-15");
+  assert.equal(addMonthsToMonth("2026-01", -1), "2025-12");
+  assert.equal(monthEnd("2028-02"), "2028-02-29");
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.ok(isISODate("2026-02-28"));
+  assert.ok(!isISODate("2026-02-30"));
+});
+
+test("fatura do cartão", () => {
+  // fecha dia 3, vence dia 10 (mesmo mês)
+  assert.equal(invoiceMonthFor("2026-12-02", 3, 10), "2026-12");
+  assert.equal(invoiceMonthFor("2026-12-03", 3, 10), "2027-01");
+  // fecha dia 25, vence dia 5 (mês seguinte)
+  assert.equal(invoiceMonthFor("2026-12-24", 25, 5), "2027-01");
+  assert.equal(invoiceMonthFor("2026-12-25", 25, 5), "2027-02");
+  assert.equal(invoiceDueDate("2027-02", 31), "2027-02-28");
+});
+
+test("recorrência", () => {
+  assert.deepEqual(occurrencesBetween("2026-01-31", "monthly", "2026-01-31", "2026-04-30"), [
+    "2026-02-28", "2026-03-31", "2026-04-30",
+  ]);
+  assert.deepEqual(occurrencesBetween("2026-12-01", "weekly", null, "2026-12-15"), [
+    "2026-12-01", "2026-12-08", "2026-12-15",
+  ]);
+});
+
+test("OFX em SGML sem fechamento de tags", () => {
+  const ofx = `OFXHEADER:100
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+<STMTTRN>
+<TRNTYPE>DEBIT
+<DTPOSTED>20261203120000[-3:BRT]
+<TRNAMT>-45.90
+<FITID>abc123
+<MEMO>PADARIA P&amp;O
+</STMTTRN>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261205<TRNAMT>3500,00<FITID>abc124<NAME>SALARIO</NAME><MEMO>EMPRESA X</MEMO></STMTTRN>
+</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+  const { rows, skipped } = parseOFX(ofx);
+  assert.equal(skipped, 0);
+  assert.deepEqual(rows, [
+    { date: "2026-12-03", description: "PADARIA P&O", amount: -4590, externalId: "abc123" },
+    { date: "2026-12-05", description: "SALARIO - EMPRESA X", amount: 350000, externalId: "abc124" },
+  ]);
+});
+
+test("CSV com ponto e vírgula e valores pt-BR", () => {
+  const csv = `Extrato da conta\nData;Histórico;Valor\n03/12/2026;"Mercado; filial 2";-1.234,56\n05/12/2026;Pix recebido;200,00\nSaldo;;\n`;
+  const { rows, skipped } = parseCSV(csv);
+  assert.equal(skipped, 1);
+  assert.deepEqual(rows, [
+    { date: "2026-12-03", description: "Mercado; filial 2", amount: -123456 },
+    { date: "2026-12-05", description: "Pix recebido", amount: 20000 },
+  ]);
+});
+
+test("CSV com vírgula (fatura) e colunas de crédito/débito", () => {
+  const a = parseCSV(`date,title,amount\n2026-12-01,Uber,23.90\n`);
+  assert.deepEqual(a.rows, [{ date: "2026-12-01", description: "Uber", amount: 2390 }]);
+  const b = parseCSV(`Data,Descrição,Crédito,Débito\n01/12/26,Aluguel,,"1.500,00"\n02/12/26,Salário,"5.000,00",\n`);
+  assert.deepEqual(b.rows.map((r) => r.amount), [-150000, 500000]);
+  assert.throws(() => parseCSV("a,b\n1,2\n"));
+});
+
+test("decodifica Windows-1252", () => {
+  assert.equal(decodeBankFile(new Uint8Array([0x63, 0x72, 0xe9, 0x64, 0x69, 0x74, 0x6f])), "crédito");
+});

@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #f4f6f5;
+  --surface: #ffffff;
+  --surface-2: #f1f4f3;
+  --border: #e2e7e5;
+  --text: #17201d;
+  --muted: #5d6b66;
+  --primary: #0f7a5a;
+  --primary-fg: #ffffff;
+  --primary-soft: #e3f3ed;
+  --income: #0b7a3e;
+  --expense: #c0362c;
+  --warning: #a15c00;
+  /* gráficos: paleta categórica validada (azul = receitas, laranja = despesas) */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --grid: #e8ecea;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111514;
+    --surface: #191919;
+    --surface-2: #232625;
+    --border: #2f3533;
+    --text: #efefef;
+    --muted: #9ca8a3;
+    --primary: #2fb58a;
+    --primary-fg: #06231a;
+    --primary-soft: #17332a;
+    --income: #4ccb82;
+    --expense: #f0776c;
+    --warning: #e0a03a;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --grid: #2b302e;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-fg: var(--primary-fg);
+  --color-primary-soft: var(--primary-soft);
+  --color-income: var(--income);
+  --color-expense: var(--expense);
+  --color-warning: var(--warning);
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
+  --color-grid: var(--grid);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-border bg-surface p-4 sm:p-5;
+  }
+  .btn {
+    @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-medium text-text transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply border-transparent bg-primary text-primary-fg hover:bg-primary hover:opacity-90;
+  }
+  .btn-danger {
+    @apply border-transparent bg-expense text-white hover:bg-expense hover:opacity-90;
+  }
+  .btn-sm {
+    @apply min-h-8 rounded-lg px-3 text-xs;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent;
+  }
+  .input {
+    @apply min-h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm text-text outline-none placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/25;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium text-muted;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted;
+  }
+  .h1 {
+    @apply text-xl font-semibold tracking-tight sm:text-2xl;
+  }
+  .h2 {
+    @apply text-base font-semibold;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}

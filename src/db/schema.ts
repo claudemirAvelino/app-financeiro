@@ -1,0 +1,191 @@
+import {
+  boolean,
+  date,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+// Valores monetários são sempre inteiros em centavos.
+
+export const households = pgTable("households", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  inviteCode: text("invite_code").notNull().unique(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  householdId: uuid("household_id")
+    .notNull()
+    .references(() => households.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const sessions = pgTable("sessions", {
+  id: text("id").primaryKey(), // sha256 do token do cookie
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at").notNull(),
+});
+
+export type AccountType = "checking" | "savings" | "cash" | "credit_card";
+
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    type: text("type").$type<AccountType>().notNull(),
+    initialBalance: integer("initial_balance").notNull().default(0),
+    closingDay: integer("closing_day"),
+    dueDay: integer("due_day"),
+    creditLimit: integer("credit_limit"),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("accounts_household_idx").on(t.householdId)],
+);
+
+export type CategoryKind = "income" | "expense";
+
+export const categories = pgTable(
+  "categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind").$type<CategoryKind>().notNull(),
+    color: text("color").notNull().default("#64748b"),
+  },
+  (t) => [index("categories_household_idx").on(t.householdId)],
+);
+
+export type Frequency = "weekly" | "monthly" | "yearly";
+export type TxType = "income" | "expense" | "transfer";
+
+export const recurrences = pgTable("recurrences", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  householdId: uuid("household_id")
+    .notNull()
+    .references(() => households.id, { onDelete: "cascade" }),
+  accountId: uuid("account_id")
+    .notNull()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  categoryId: uuid("category_id").references(() => categories.id, {
+    onDelete: "set null",
+  }),
+  type: text("type").$type<"income" | "expense">().notNull(),
+  amount: integer("amount").notNull(),
+  description: text("description").notNull(),
+  // Como pagar: chave Pix, boleto, débito automático etc.
+  paymentInfo: text("payment_info"),
+  frequency: text("frequency").$type<Frequency>().notNull(),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date"),
+  generatedUntil: date("generated_until"),
+  active: boolean("active").notNull().default(true),
+});
+
+export const transactions = pgTable(
+  "transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    // Só em transferências: conta de destino.
+    toAccountId: uuid("to_account_id").references(() => accounts.id, {
+      onDelete: "cascade",
+    }),
+    categoryId: uuid("category_id").references(() => categories.id, {
+      onDelete: "set null",
+    }),
+    type: text("type").$type<TxType>().notNull(),
+    amount: integer("amount").notNull(), // sempre positivo
+    date: date("date").notNull(),
+    description: text("description").notNull(),
+    notes: text("notes"),
+    // Como pagar: chave Pix, boleto, débito automático etc.
+    paymentInfo: text("payment_info"),
+    // false = conta a pagar/receber ainda pendente. Em cartão é sempre true.
+    paid: boolean("paid").notNull().default(true),
+    // true = é uma conta a pagar/receber e aparece no checklist "Contas do mês".
+    bill: boolean("bill").notNull().default(false),
+    // Cartão: fatura (AAAA-MM do vencimento) a que a compra ou o pagamento pertence.
+    invoiceMonth: text("invoice_month"),
+    installmentGroup: uuid("installment_group"),
+    installmentNumber: integer("installment_number"),
+    installmentTotal: integer("installment_total"),
+    recurrenceId: uuid("recurrence_id").references(() => recurrences.id, {
+      onDelete: "set null",
+    }),
+    importHash: text("import_hash"),
+    createdBy: uuid("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("tx_household_date_idx").on(t.householdId, t.date),
+    index("tx_account_idx").on(t.accountId),
+    index("tx_to_account_idx").on(t.toAccountId),
+    uniqueIndex("tx_import_hash_idx").on(t.householdId, t.importHash),
+  ],
+);
+
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "cascade" }),
+    amount: integer("amount").notNull(),
+  },
+  (t) => [uniqueIndex("budgets_category_idx").on(t.householdId, t.categoryId)],
+);
+
+export const goals = pgTable("goals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  householdId: uuid("household_id")
+    .notNull()
+    .references(() => households.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  targetAmount: integer("target_amount").notNull(),
+  savedAmount: integer("saved_amount").notNull().default(0),
+  deadline: date("deadline"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+// Regras de categorização automática na importação: se a descrição contém `pattern`.
+export const rules = pgTable("rules", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  householdId: uuid("household_id")
+    .notNull()
+    .references(() => households.id, { onDelete: "cascade" }),
+  pattern: text("pattern").notNull(),
+  categoryId: uuid("category_id")
+    .notNull()
+    .references(() => categories.id, { onDelete: "cascade" }),
+});

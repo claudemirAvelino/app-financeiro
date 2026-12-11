@@ -1,0 +1,89 @@
+import Link from "next/link";
+import { requireUser } from "@/lib/auth";
+import { getAccounts, invoiceTotals } from "@/lib/queries";
+import { formatMonth, todayISO } from "@/lib/dates";
+import { invoiceMonthFor } from "@/lib/cards";
+import { ACCOUNT_TYPE_LABEL } from "@/lib/defaults";
+import { formatMoney } from "@/lib/money";
+import { AccountButton } from "@/components/AccountDialog";
+import { Empty, Money, PageHeader, Progress } from "@/components/ui";
+
+export const metadata = { title: "Contas e cartões" };
+
+export default async function AccountsPage() {
+  const user = await requireUser();
+  const [accounts, invoices] = await Promise.all([getAccounts(user.householdId), invoiceTotals(user.householdId)]);
+  const today = todayISO();
+  const cash = accounts.filter((a) => a.type !== "credit_card");
+  const cards = accounts.filter((a) => a.type === "credit_card");
+  const total = cash.filter((a) => !a.archived).reduce((s, a) => s + a.balance, 0);
+
+  return (
+    <>
+      <PageHeader title="Contas e cartões">
+        <AccountButton initial={{ type: "checking" }}>+ Conta</AccountButton>
+        <AccountButton initial={{ type: "credit_card" }} className="btn btn-primary">+ Cartão</AccountButton>
+      </PageHeader>
+
+      <div className="mb-2 flex items-baseline justify-between">
+        <h2 className="h2">Contas</h2>
+        <p className="text-sm text-muted">Total <Money cents={total} signed className="ml-1 font-semibold" /></p>
+      </div>
+      {cash.length === 0 ? <Empty>Nenhuma conta cadastrada.</Empty> : (
+        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {cash.map((a) => (
+            <li key={a.id} className={`card ${a.archived ? "opacity-60" : ""}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{a.name}</p>
+                  <p className="text-xs text-muted">{ACCOUNT_TYPE_LABEL[a.type]}{a.archived && " · arquivada"}</p>
+                </div>
+                <AccountButton className="btn btn-sm" initial={a}>Editar</AccountButton>
+              </div>
+              <p className="mt-3 text-2xl font-semibold"><Money cents={a.balance} signed /></p>
+              <Link href={`/lancamentos?conta=${a.id}`} className="mt-2 inline-block text-sm font-medium text-primary">Ver lançamentos</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h2 className="h2 mb-2 mt-8">Cartões de crédito</h2>
+      {cards.length === 0 ? (
+        <Empty>Cadastre seus cartões com o dia de fechamento e de vencimento para acompanhar as faturas e as parcelas.</Empty>
+      ) : (
+        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {cards.map((c) => {
+            const current = invoiceMonthFor(today, c.closingDay ?? 1, c.dueDay ?? 10);
+            const inv = invoices.find((i) => i.cardId === c.id && i.month === current);
+            const open = (inv?.total ?? 0) - (inv?.paid ?? 0);
+            const used = Math.max(0, -c.balance);
+            return (
+              <li key={c.id} className={`card ${c.archived ? "opacity-60" : ""}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{c.name}</p>
+                    <p className="text-xs text-muted">Fecha dia {c.closingDay} · vence dia {c.dueDay}{c.archived && " · arquivado"}</p>
+                  </div>
+                  <AccountButton className="btn btn-sm" initial={c}>Editar</AccountButton>
+                </div>
+                <p className="mt-3 text-xs text-muted">Fatura de {formatMonth(current, true)}</p>
+                <p className="text-2xl font-semibold"><Money cents={open} /></p>
+                {c.creditLimit ? (
+                  <div className="mt-3">
+                    <Progress value={used} max={c.creditLimit} tone={used > c.creditLimit * 0.8 ? "warning" : "primary"} />
+                    <p className="mt-1 text-xs text-muted">
+                      {formatMoney(used)} usados de {formatMoney(c.creditLimit)} (inclui parcelas futuras)
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs text-muted">Total em aberto com parcelas futuras: {formatMoney(used)}</p>
+                )}
+                <Link href={`/contas/${c.id}`} className="mt-2 inline-block text-sm font-medium text-primary">Ver faturas</Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}
