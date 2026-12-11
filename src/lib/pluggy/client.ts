@@ -102,7 +102,9 @@ const id = (s: string) => encodeURIComponent(s);
 
 export async function createConnectToken(clientUserId: string, itemId?: string): Promise<string> {
   const r = await request<{ accessToken: string }>("POST", "connect_token", {
-    body: { itemId, options: { clientUserId, avoidDuplicates: true } },
+    // Sem `avoidDuplicates`: pelo MeuPluggy cada banco é uma conexão separada com o mesmo login,
+    // e essa opção barrava o segundo banco.
+    body: { itemId, options: { clientUserId } },
   });
   return r.accessToken;
 }
