@@ -62,6 +62,9 @@ cartões e importa os lançamentos.
 - Pagamento de fatura: o crédito no cartão e o débito de mesmo valor na conta (±4 dias) viram uma transferência
   conta → cartão, para a despesa não contar duas vezes.
 - Desconectar apaga a conexão no Pluggy; contas e lançamentos já importados permanecem.
+- Baixa automática: quando o pagamento ou recebimento de uma conta prevista (em "Contas do mês") chega pelo banco,
+  o lançamento do banco assume o lugar da previsão, com valor e data reais — valor igual (±2%) ou mesma categoria
+  com valor parecido, até 7 dias de diferença.
 
 O código fica em `src/lib/pluggy/` (cliente da API, conversões e sincronização) e `src/actions/bank.ts`.
 

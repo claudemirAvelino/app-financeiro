@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { accounts, categories, transactions } from "@/db/schema";
+import { accounts, categories, rules, transactions } from "@/db/schema";
 import { authenticateApi } from "@/lib/apiAuth";
 import { invoiceMonthFor } from "@/lib/cards";
 import { insertNewTransaction } from "@/lib/createTx";
@@ -28,6 +28,13 @@ const categorySchema = z.object({
   kind: z.enum(["income", "expense"]),
 });
 
+const ruleSchema = z.object({
+  /** Trecho da descrição do lançamento (sem diferenciar maiúsculas e acentos). */
+  pattern: z.string().trim().min(3).max(80),
+  category: z.string().trim().min(1),
+  kind: z.enum(["income", "expense"]),
+});
+
 const txSchema = z.object({
   /** Identificador de quem envia; reenviar o mesmo ref não duplica. */
   ref: z.string().min(1).max(100).optional(),
@@ -49,10 +56,11 @@ const txSchema = z.object({
 const bodySchema = z.object({
   accounts: z.array(z.unknown()).max(50).default([]),
   categories: z.array(z.unknown()).max(100).default([]),
+  rules: z.array(z.unknown()).max(100).default([]),
   transactions: z.array(z.unknown()).max(500).default([]),
 });
 
-type Result = { index: number; status: "created" | "exists" | "error"; message?: string };
+type Result = { index: number; status: "created" | "exists" | "error"; message?: string; categorized?: number };
 
 function issue(e: z.ZodError): string {
   const i = e.issues[0];
@@ -74,8 +82,8 @@ export async function POST(request: Request) {
   const body = bodySchema.safeParse(json);
   if (!body.success) return Response.json({ error: issue(body.error) }, { status: 400 });
 
-  const out: { accounts: Result[]; categories: Result[]; transactions: Result[] } = {
-    accounts: [], categories: [], transactions: [],
+  const out: { accounts: Result[]; categories: Result[]; rules: Result[]; transactions: Result[] } = {
+    accounts: [], categories: [], rules: [], transactions: [],
   };
   const load = () =>
     Promise.all([
@@ -117,6 +125,26 @@ export async function POST(request: Request) {
   }
 
   if (body.data.accounts.length || body.data.categories.length) [accs, cats] = await load();
+
+  // Regra de categorização: vale para os próximos lançamentos e para os já gravados que estão sem categoria.
+  for (const [index, raw] of body.data.rules.entries()) {
+    const p = ruleSchema.safeParse(raw);
+    if (!p.success) { out.rules.push({ index, status: "error", message: issue(p.error) }); continue; }
+    const r = p.data;
+    const cat = cats.find((c) => c.kind === r.kind && same(c.name, r.category));
+    if (!cat) { out.rules.push({ index, status: "error", message: `categoria "${r.category}" (${r.kind}) não existe` }); continue; }
+    const pattern = normalizeDescription(r.pattern);
+    const existing = await db.select().from(rules).where(eq(rules.householdId, hid));
+    const dup = existing.some((x) => x.categoryId === cat.id && normalizeDescription(x.pattern) === pattern);
+    if (!dup) await db.insert(rules).values({ householdId: hid, pattern: r.pattern, categoryId: cat.id });
+    const open = await db
+      .select({ id: transactions.id, description: transactions.description })
+      .from(transactions)
+      .where(and(eq(transactions.householdId, hid), eq(transactions.type, r.kind), isNull(transactions.categoryId)));
+    const ids = open.filter((t) => normalizeDescription(t.description).includes(pattern)).map((t) => t.id);
+    for (const id of ids) await db.update(transactions).set({ categoryId: cat.id }).where(eq(transactions.id, id));
+    out.rules.push({ index, status: dup ? "exists" : "created", categorized: ids.length });
+  }
 
   for (const [index, raw] of body.data.transactions.entries()) {
     const p = txSchema.safeParse(raw);

@@ -7,6 +7,7 @@ import { occurrencesBetween } from "../src/lib/recurrence";
 import { parseOFX } from "../src/lib/import/ofx";
 import { parseCSV } from "../src/lib/import/csv";
 import { decodeBankFile } from "../src/lib/import";
+import { pickSettlement } from "../src/lib/settleMatch";
 
 test("parseMoney", () => {
   assert.equal(parseMoney("1.234,56"), 123456);
@@ -188,4 +189,20 @@ test("pluggy: fatura informada pelo banco vale mais que o cálculo", () => {
   assert.equal(billForPayment("2026-08-01", bills), null);
   const pg = mapTransaction(ptx({ id: "p2", type: "CREDIT", date: "2026-11-05T15:00:00.000Z", description: "Pagamento recebido" }), card, bills)!;
   assert.equal(pg.invoiceMonth, "2026-11");
+});
+
+test("baixa automática: escolhe o lançamento do banco que quita a previsão", () => {
+  const salario = { amount: 417100, date: "2026-11-30", categoryId: "sal" };
+  const banco = [
+    { id: "a", amount: 513985, date: "2026-11-13", categoryId: "sal" },
+    { id: "b", amount: 125611, date: "2026-11-30", categoryId: "sal" },
+    { id: "c", amount: 417466, date: "2026-11-30", categoryId: "sal" },
+  ];
+  assert.equal(pickSettlement(salario, banco)?.id, "c");
+  // Sem categoria em comum só vale valor praticamente igual.
+  const emprestimo = { amount: 130621, date: "2026-12-15", categoryId: "emp" };
+  assert.equal(pickSettlement(emprestimo, [{ id: "x", amount: 130621, date: "2026-12-16", categoryId: null }])?.id, "x");
+  assert.equal(pickSettlement(emprestimo, [{ id: "y", amount: 120000, date: "2026-12-15", categoryId: null }]), null);
+  // Fora da janela de dias não quita.
+  assert.equal(pickSettlement(emprestimo, [{ id: "z", amount: 130621, date: "2026-12-28", categoryId: "emp" }]), null);
 });

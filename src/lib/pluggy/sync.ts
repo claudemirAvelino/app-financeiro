@@ -5,6 +5,7 @@ import { accounts, bankConnections, transactions } from "@/db/schema";
 import { addDays, todayISO } from "@/lib/dates";
 import { normalizeDescription } from "@/lib/import";
 import { getCategories, getRules } from "@/lib/queries";
+import { settleBills } from "@/lib/settle";
 import { fetchAccounts, fetchBills, fetchItem, fetchLoans, fetchTransactions, refreshItem, type PluggyItem } from "./client";
 import { PAYMENT_HASH_PREFIX, PENDING_HASH_PREFIX, billForPayment, billRefs, mapAccount, mapTransaction, toCents, txDate } from "./map";
 
@@ -293,6 +294,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
       synced.push({ id: local.id, isCard: local.type === "credit_card", balance: Math.sign(ra.balance) * toCents(ra.balance) });
     }
     await matchCardPayments(hid);
+    await settleBills(hid);
 
     // Ancora o saldo no que o banco informa: o saldo inicial absorve tudo o que ficou fora do histórico importado.
     // No cartão, o saldo do banco é dívida, por isso entra negativo.
