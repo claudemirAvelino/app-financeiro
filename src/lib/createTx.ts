@@ -26,16 +26,31 @@ export type NewTx = {
   importHash?: string | null;
 };
 
+type SimpleTransaction = Omit<NewTx, "installments" | "repeat">;
+
+function transactionBase(t: SimpleTransaction) {
+  return {
+    householdId: t.householdId, accountId: t.account.id, toAccountId: t.toAccountId, categoryId: t.categoryId,
+    type: t.type, description: t.description, notes: t.notes, paymentInfo: t.paymentInfo, createdBy: t.userId,
+  };
+}
+
+export async function insertSimpleTransaction(t: SimpleTransaction, writer: Pick<typeof db, "insert"> = db) {
+  const [created] = await writer.insert(transactions).values({
+    ...transactionBase(t), amount: t.amount, date: t.date, paid: t.paid, invoiceMonth: t.invoiceMonth,
+    bill: t.account.type !== "credit_card" && t.type !== "transfer" && !t.paid,
+    importHash: t.importHash ?? null,
+  }).returning({ id: transactions.id });
+  return created.id;
+}
+
 /**
  * Grava um lançamento novo já validado: simples, parcelado ou conta fixa.
  * Retorna uma mensagem de erro ou null.
  */
 export async function insertNewTransaction(t: NewTx): Promise<string | null> {
   const isCard = t.account.type === "credit_card";
-  const base = {
-    householdId: t.householdId, accountId: t.account.id, toAccountId: t.toAccountId, categoryId: t.categoryId,
-    type: t.type, description: t.description, notes: t.notes, paymentInfo: t.paymentInfo, createdBy: t.userId,
-  };
+  const base = transactionBase(t);
   if (t.type === "expense" && t.installments > 1) {
     if (t.installments > 72) return "Máximo de 72 parcelas.";
     const group = randomUUID();
@@ -71,10 +86,7 @@ export async function insertNewTransaction(t: NewTx): Promise<string | null> {
     });
     await materializeRecurrences(t.householdId);
   } else {
-    await db.insert(transactions).values({
-      ...base, amount: t.amount, date: t.date, paid: t.paid, invoiceMonth: t.invoiceMonth,
-      bill: !isCard && t.type !== "transfer" && !t.paid, importHash: t.importHash ?? null,
-    });
+    await insertSimpleTransaction(t);
   }
   return null;
 }

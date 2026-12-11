@@ -26,7 +26,7 @@ async function handle(request: Request) {
     if (request.method !== "POST") {
       return new Response(null, { status: 405, headers: { ...noStore, Allow: "POST" } });
     }
-    const server = createFinanceMcp(auth.householdId);
+    const server = createFinanceMcp(auth);
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     try {
       await server.connect(transport);

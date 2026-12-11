@@ -77,8 +77,9 @@ uma sincronização daquele item; os dados vêm sempre da API. Com `PLUGGY_WEBHO
 ## Meu Financeiro no ChatGPT via MCP
 
 O servidor usa o SDK TypeScript oficial do MCP em Streamable HTTP sem sessão, com OAuth e PKCE S256.
-As ferramentas são de leitura e usam o escopo `finance:read`. A família é identificada pela concessão
-OAuth. Nenhuma operação recebe um identificador de família do assistente.
+As ferramentas de consulta usam `finance:read`. A autorização de escrita é opcional e usa
+`finance:read finance:write`. A família é identificada pela concessão OAuth. Nenhuma operação
+recebe um identificador de família do assistente.
 
 | Campo no ChatGPT | Valor |
 | --- | --- |
@@ -106,15 +107,23 @@ metas, parcelas, receitas e despesas. Para somas completas use `finance_period` 
 O consolidado usa a data do lançamento e informa separadamente valores marcados como pagos e pendências.
 Consulte `nextOffset` para paginar os detalhes retornados por `finance_transactions`.
 
-### Evolução de escrita
+### Cadastro de receitas e despesas com confirmação
 
-Adicionar `finance:write` como escopo separado e opcional, com novo consentimento e verificação
-por ferramenta. Criar e editar devem reaproveitar a validação e as regras de domínio da interface.
-A prévia deve ficar vinculada à família, ao usuário, à concessão e ao conteúdo da alteração, com
-expiração curta. A efetivação deve exigir confirmação explícita e consumir a prévia uma única vez
-em uma transação, com referência idempotente e registro de auditoria. As ferramentas de escrita
-devem ser habilitadas somente depois de verificar confirmação no cliente e no servidor.
-A API v1 mantém suas chaves e permissões existentes.
+Após publicar esta versão, configure os escopos `finance:read finance:write` e conecte novamente
+para aprovar as novas permissões. A autorização anterior continua oferecendo as consultas.
+Se o plugin instalado não permitir ajustar os escopos, crie outro cliente no ChatGPT com os
+dois escopos e configure o callback adicional exato em `MCP_CHATGPT_WRITE_REDIRECT_URI`
+na Vercel. Mantenha `MCP_CHATGPT_REDIRECT_URI` com a URL do plugin existente.
+
+Com escrita autorizada, `finance_prepare_transaction` prepara um lançamento simples e retorna
+um link de revisão que expira em 15 minutos. Abra o link e confira tipo, valor, data, conta,
+categoria e situação. O lançamento é gravado ao clicar em **Confirmar lançamento** no
+Meu Financeiro, com a mesma conta de usuário usada no consentimento. `finance_transaction_status`
+consulta o resultado. Reenvios com a mesma referência e confirmações repetidas não duplicam itens.
+Use uma referência nova para uma nova intenção. Para revogar, exclua a chave dedicada.
+
+Este fluxo cadastra receitas e despesas simples. Edição, exclusão, transferências, parcelas
+e recorrências ficam fora das ferramentas de escrita. A API v1 mantém seus contratos próprios.
 
 ### Teste integrado de OAuth e MCP
 

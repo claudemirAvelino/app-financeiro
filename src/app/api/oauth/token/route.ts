@@ -1,4 +1,4 @@
-import { redirectUri, resource, scope, exchange, refreshGrant, json, oauthForm, validTokenClient, noStore } from "@/lib/mcpAuth";
+import { redirectUri, resource, requestedScope, exchange, refreshGrant, json, oauthForm, validTokenClient, noStore } from "@/lib/mcpAuth";
 
 export async function POST(request: Request) {
   const p = await oauthForm(request);
@@ -11,10 +11,9 @@ export async function POST(request: Request) {
     }
     return json({ error: "invalid_client" }, 400);
   }
-  const callback = redirectUri();
-  if (!callback) return json({ error: "temporarily_unavailable" }, 503);
   if (p.has("resource") && p.get("resource") !== resource) return json({ error: "invalid_target" }, 400);
-  if (p.has("scope") && p.get("scope") !== scope) return json({ error: "invalid_scope" }, 400);
+  const requested = p.has("scope") ? requestedScope(p.get("scope")) : null;
+  if (p.has("scope") && !requested) return json({ error: "invalid_scope" }, 400);
 
   let result;
   try {
@@ -22,17 +21,18 @@ export async function POST(request: Request) {
       case "authorization_code": {
         const code = p.get("code") ?? "";
         const verifier = p.get("code_verifier") ?? "";
-        if (p.get("redirect_uri") !== callback || !/^[A-Za-z0-9_-]{43}$/.test(code) ||
+        const callback = redirectUri(p.get("redirect_uri"));
+        if (!callback || !/^[A-Za-z0-9_-]{43}$/.test(code) ||
             !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
           return json({ error: "invalid_grant" }, 400);
         }
-        result = await exchange(code, verifier);
+        result = await exchange(code, verifier, requested, callback);
         break;
       }
       case "refresh_token": {
         const token = p.get("refresh_token") ?? "";
         if (!/^mcp_[A-Za-z0-9_-]{43}$/.test(token)) return json({ error: "invalid_grant" }, 400);
-        result = await refreshGrant(token);
+        result = await refreshGrant(token, requested);
         break;
       }
       default:

@@ -1,6 +1,8 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { writeGrantScope, type McpAuth } from "@/lib/mcpAuth";
+import { draftStatus, getDraft, prepareDraft, transactionDraftInput } from "@/lib/mcpDrafts";
 import { isISODate, isMonth, monthEnd, monthStart, todayISO } from "@/lib/dates";
 import {
   fixedCardCosts, getAccounts, getBudgets, getCategories, getGoals, getRecurrences,
@@ -15,7 +17,7 @@ const pageSize = 100;
 async function read(load: () => Promise<Record<string, unknown>>) {
   try {
     const data = { currency: "BRL", unit: "centavos", ...await load() };
-    return { structuredContent: data, content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+    return { ...("error" in data && { isError: true }), structuredContent: data, content: [{ type: "text" as const, text: JSON.stringify(data) }] };
   } catch {
     return {
       isError: true,
@@ -41,7 +43,8 @@ async function summary(householdId: string, from: string, to: string) {
   };
 }
 
-export function createFinanceMcp(householdId: string) {
+export function createFinanceMcp(auth: McpAuth) {
+  const { householdId } = auth;
   const server = new McpServer({ name: "meu-financeiro", version: "1.0.0" });
 
   server.registerTool("finance_context", {
@@ -119,6 +122,25 @@ export function createFinanceMcp(householdId: string) {
       fixedCardCosts: fixed.map(({ amount, ...row }) => ({ ...row, amountCents: amount })),
     };
   }));
+
+  if (auth.grantedScope === writeGrantScope) {
+    server.registerTool("finance_prepare_transaction", {
+      title: "Preparar lançamento para aprovação",
+      description: "Prepara uma receita ou despesa simples. Envie ao usuário o link approvalUrl para revisar e aprovar no Meu Financeiro. O lançamento só existe depois que finance_transaction_status retornar approved.",
+      inputSchema: transactionDraftInput,
+      annotations: { ...annotations, readOnlyHint: false },
+    }, input => read(() => prepareDraft(auth, input)));
+
+    server.registerTool("finance_transaction_status", {
+      title: "Verificar aprovação do lançamento",
+      description: "Confira se uma prévia desta conexão está pendente, expirada ou se foi aprovada e gravada.",
+      inputSchema: z.object({ id: z.uuid() }).strict(),
+      annotations,
+    }, ({ id }) => read(async () => {
+      const draft = await getDraft(id, auth, auth.grantId);
+      return draft ? draftStatus(draft) : { error: "Prévia indisponível para esta conexão." };
+    }));
+  }
 
   return server;
 }

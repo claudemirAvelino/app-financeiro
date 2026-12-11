@@ -267,3 +267,19 @@ export const mcpGrants = pgTable("mcp_grants", {
   refreshHash: text("refresh_hash").unique(),
   refreshExpiresAt: timestamp("refresh_expires_at"),
 });
+
+export const mcpTransactionDrafts = pgTable("mcp_transaction_drafts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  grantId: text("grant_id").notNull().references(() => mcpGrants.codeHash, { onDelete: "cascade" }),
+  reference: text("reference").notNull(),
+  accountId: uuid("account_id").notNull(),
+  categoryId: uuid("category_id"),
+  type: text("type").$type<CategoryKind>().notNull(),
+  amount: integer("amount").notNull(),
+  date: date("date").notNull(),
+  description: text("description").notNull(),
+  paid: boolean("paid").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  approvedAt: timestamp("approved_at"),
+  transactionId: uuid("transaction_id"),
+}, (t) => [uniqueIndex("mcp_draft_grant_reference_idx").on(t.grantId, t.reference)]);

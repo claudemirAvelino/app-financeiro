@@ -12,13 +12,14 @@ const loopback = ["localhost", "127.0.0.1", "[::1]"];
 assert.ok(loopback.includes(database.hostname) && database.pathname.startsWith("/financeiro_test"));
 assert.ok(loopback.includes(app.hostname));
 const callback = process.env.MCP_CHATGPT_REDIRECT_URI ?? "https://chatgpt.com/connector_platform_oauth_redirect";
+const writeCallback = process.env.MCP_CHATGPT_WRITE_REDIRECT_URI || callback;
 const clientId = process.env.MCP_CHATGPT_CLIENT_ID || "meu-financeiro-chatgpt";
 const clientSecret = process.env.MCP_CHATGPT_CLIENT_SECRET;
 const resource = new URL("/api/mcp", app);
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const opaque = () => randomBytes(32).toString("base64url");
 
-test("MCP OAuth exige consentimento, PKCE e família, e permite rotação e revogação", async () => {
+test("MCP protege leitura, escrita com aprovação, isolamento, rotação e revogação", async () => {
   const sql = postgres(database.toString());
   const owner = { family: randomUUID(), user: randomUUID(), key: randomUUID(), session: opaque() };
   const other = { family: randomUUID(), user: randomUUID(), key: randomUUID(), session: opaque() };
@@ -26,6 +27,7 @@ test("MCP OAuth exige consentimento, PKCE e família, e permite rotação e revo
   const accountB = randomUUID();
   const verifier = opaque();
   const client = new Client({ name: "teste-meu-financeiro", version: "1.0.0" });
+  const writer = new Client({ name: "teste-escrita", version: "1.0.0" });
   const params = new URLSearchParams({
     client_id: clientId, redirect_uri: callback, response_type: "code",
     code_challenge_method: "S256", code_challenge: createHash("sha256").update(verifier).digest("base64url"),
@@ -135,7 +137,7 @@ test("MCP OAuth exige consentimento, PKCE e família, e permite rotação e revo
     const header = { Authorization: "Bearer " + issued.access_token };
     assert.equal((await fetch(resource, { headers: { ...header, Origin: "https://wrong.example.test" } })).status, 403);
     assert.equal((await fetch(resource, { headers: header })).status, 405);
-    await sql`update mcp_grants set access_expires_at=now()-interval '1 minute' where code_hash=${hash(code)}`;
+    await sql`update mcp_grants set access_expires_at=now()-interval '1 minute' where code_hash=${hash(JSON.stringify([code, callback]))}`;
     assert.equal((await fetch(resource, { headers: header })).status, 401);
 
     const refresh = { grant_type: "refresh_token", refresh_token: issued.refresh_token, resource: resource.href };
@@ -145,11 +147,79 @@ test("MCP OAuth exige consentimento, PKCE e família, e permite rotação e revo
     const rotated = await refreshed.json();
     const rotatedHeader = { Authorization: "Bearer " + rotated.access_token };
     assert.equal((await fetch(resource, { headers: rotatedHeader })).status, 405);
+    // Um grant de leitura não pode adquirir escrita por refresh.
+    assert.equal((await tokenPost({ ...refresh, refresh_token: rotated.refresh_token, scope: "finance:read finance:write" })).status, 400);
+    const writeForm = new URLSearchParams(form);
+    writeForm.set("scope", "finance:read finance:write");
+    writeForm.set("redirect_uri", writeCallback);
+    const writeConsent = await authorizePost(writeForm);
+    assert.equal(writeConsent.status, 303);
+    const writeCode = new URL(writeConsent.headers.get("Location")!).searchParams.get("code");
+    assert.ok(writeCode);
+    if (writeCallback !== callback) {
+      assert.equal((await tokenPost({ ...exchange, code: writeCode })).status, 400);
+    }
+    const writeResponse = await tokenPost({ ...exchange, code: writeCode, redirect_uri: writeCallback });
+    assert.equal(writeResponse.status, 200);
+    const writeToken = await writeResponse.json();
+    assert.equal(writeToken.scope, "finance:read finance:write");
+    await writer.connect(new StreamableHTTPClientTransport(resource, {
+      requestInit: { headers: { Authorization: "Bearer " + writeToken.access_token } },
+    }));
+    assert.ok((await writer.listTools()).tools.some(tool => tool.name === "finance_prepare_transaction"));
+
+    const transaction = {
+      reference: "despesa-de-teste", accountId: accountA, type: "expense",
+      amountCents: 8500, date: "2026-04-15", description: "Compra via MCP", paid: true,
+    };
+    const prepare = async (arguments_: typeof transaction) =>
+      writer.callTool({ name: "finance_prepare_transaction", arguments: arguments_ });
+    const created = z.object({ id: z.uuid(), status: z.literal("pending"), approvalUrl: z.url() })
+      .parse((await prepare(transaction)).structuredContent);
+    assert.equal(z.object({ id: z.uuid() }).parse((await prepare(transaction)).structuredContent).id, created.id);
+    assert.equal((await prepare({ ...transaction, amountCents: 8501 })).isError, true);
+    assert.equal((await prepare({ ...transaction, accountId: accountB })).isError, true);
+
+    const [before] = await sql`select count(*)::int as total from transactions where household_id=${owner.family}`;
+    assert.equal(before.total, 2);
+    const approve = (session: string, origin = app.origin) => fetch(created.approvalUrl, {
+      method: "POST", body: new URLSearchParams({ decision: "approve" }), redirect: "manual",
+      headers: { cookie: "fin_session=" + session, Origin: origin },
+    });
+    assert.equal((await fetch(created.approvalUrl, { redirect: "manual" })).status, 303);
+    assert.equal((await approve(other.session)).status, 404);
+    assert.equal((await approve(owner.session, "https://wrong.example.test")).status, 403);
+    const preview = await fetch(created.approvalUrl, { headers: { cookie } });
+    assert.match(await preview.text(), /Compra via MCP/);
+    const confirmations = await Promise.all([approve(owner.session), approve(owner.session)]);
+    assert.deepEqual(confirmations.map(response => response.status), [303, 303]);
+    const status = await writer.callTool({ name: "finance_transaction_status", arguments: { id: created.id } });
+    const saved = z.object({ status: z.literal("approved"), transactionId: z.uuid() }).parse(status.structuredContent);
+    const [entry] = await sql`select amount, created_by from transactions where id=${saved.transactionId}`;
+    assert.equal(entry.amount, 8500);
+    assert.equal(entry.created_by, owner.user);
+    const [after] = await sql`select count(*)::int as total from transactions where household_id=${owner.family}`;
+    assert.equal(after.total, 3);
+
+    const stale = z.object({ id: z.uuid(), approvalUrl: z.url() }).parse(
+      (await prepare({ ...transaction, reference: "previa-expirada" })).structuredContent,
+    );
+    await sql`update mcp_transaction_drafts set expires_at=now()-interval '1 minute' where id=${stale.id}`;
+    const expiredApproval = await fetch(stale.approvalUrl, {
+      method: "POST", body: new URLSearchParams({ decision: "approve" }), redirect: "manual",
+      headers: { cookie, Origin: app.origin },
+    });
+    assert.equal(expiredApproval.status, 410);
+
+    const revoked = z.object({ approvalUrl: z.url() }).parse(
+      (await prepare({ ...transaction, reference: "pendente-ao-revogar" })).structuredContent,
+    );
     await sql`delete from api_keys where id=${owner.key}`;
     assert.equal((await fetch(resource, { headers: rotatedHeader })).status, 401);
+    assert.equal((await fetch(revoked.approvalUrl, { headers: { cookie } })).status, 404);
     assert.equal((await tokenPost({ ...refresh, refresh_token: rotated.refresh_token })).status, 400);
   } finally {
-    await client.close();
+    await Promise.all([client.close(), writer.close()]);
     try {
       await sql`delete from households where id in (${owner.family},${other.family})`;
     } finally {

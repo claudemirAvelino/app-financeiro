@@ -88,7 +88,8 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
   if (!user || !ok) return { error: "E-mail ou senha incorretos." };
   await createSession(user.id);
   const oauthReturn = formData.get("oauthReturn");
-  if (typeof oauthReturn === "string" && oauthReturn.startsWith("/api/oauth/authorize?") &&
+  if (typeof oauthReturn === "string" && (oauthReturn.startsWith("/api/oauth/authorize?") ||
+      /^\/api\/mcp\/approve\/[0-9a-f-]{36}$/i.test(oauthReturn)) &&
       oauthReturn.length <= 8192 && !/[\x00-\x20\x7f]/.test(oauthReturn)) {
     redirect(oauthReturn);
   }
