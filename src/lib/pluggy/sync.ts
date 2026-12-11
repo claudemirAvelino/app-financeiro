@@ -101,7 +101,13 @@ export async function matchCardPayments(householdId: string): Promise<number> {
   return matched;
 }
 
-export type SyncResult = { imported: number; newAccounts: number; status: string };
+export type SyncResult = {
+  imported: number;
+  newAccounts: number;
+  status: string;
+  /** O que o banco informou de cada conta nesta sincronização (para conferência). */
+  remote: { name: string; type: string; bankBalance: number; fetched: number; creditData: unknown }[];
+};
 
 export async function syncConnection(conn: Connection, opts: { refresh?: boolean; userId?: string } = {}): Promise<SyncResult> {
   const hid = conn.householdId;
@@ -124,6 +130,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
     let imported = 0;
     let newAccounts = 0;
     const synced: { id: string; isCard: boolean; balance: number }[] = [];
+    const report: SyncResult["remote"] = [];
     for (const ra of remote) {
       let [local] = await db.select().from(accounts).where(eq(accounts.pluggyAccountId, ra.id));
       if (local && local.householdId !== hid) continue;
@@ -151,7 +158,9 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
           ? { dateFrom: addDays(todayISO(), -HISTORY_DAYS) }
           : { createdAtFrom: new Date(conn.lastSyncAt.getTime() - 24 * 60 * 60 * 1000).toISOString() };
       const values = [];
-      for (const t of await fetchTransactions(ra.id, filter)) {
+      const fetched = await fetchTransactions(ra.id, filter);
+      report.push({ name: local.name, type: local.type, bankBalance: ra.balance, fetched: fetched.length, creditData: ra.creditData });
+      for (const t of fetched) {
         const m = mapTransaction(t, local);
         if (!m) continue;
         values.push({
@@ -205,7 +214,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
       .update(bankConnections)
       .set({ status: item.status, lastSyncAt: new Date(), lastError, connectorName: item.connector?.name ?? conn.connectorName })
       .where(eq(bankConnections.id, conn.id));
-    return { imported, newAccounts, status: item.status };
+    return { imported, newAccounts, status: item.status, remote: report };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Erro ao sincronizar.";
     await db

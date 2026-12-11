@@ -27,6 +27,8 @@ export type PluggyAccount = {
     balanceCloseDate: string | null;
     balanceDueDate: string | null;
     creditLimit: number | null;
+    availableCreditLimit?: number | null;
+    minimumPayment?: number | null;
   } | null;
 };
 
