@@ -37,11 +37,11 @@ async function categorizer(householdId: string) {
     const k = `${h.type}|${normalizeDescription(h.description)}`;
     if (!byDescription.has(k)) byDescription.set(k, h.categoryId!);
   }
-  const normRules = rules.map((r) => ({ pattern: normalizeDescription(r.pattern), categoryId: r.categoryId }));
-  return (type: "income" | "expense", description: string): string | null => {
+  const normRules = rules.map((r) => ({ pattern: normalizeDescription(r.pattern), categoryId: r.categoryId, fixed: r.fixed }));
+  return (type: "income" | "expense", description: string): { categoryId: string | null; fixed: boolean } => {
     const nd = normalizeDescription(description);
     const rule = normRules.find((x) => nd.includes(x.pattern) && kindOf.get(x.categoryId) === type);
-    return rule?.categoryId ?? byDescription.get(`${type}|${nd}`) ?? null;
+    return { categoryId: rule?.categoryId ?? byDescription.get(`${type}|${nd}`) ?? null, fixed: rule?.fixed ?? false };
   };
 }
 
@@ -299,6 +299,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
       for (const t of fetched) {
         const m = mapTransaction(t, local, bills);
         if (!m) continue;
+        const hint = suggest(m.type, m.description);
         values.push({
           householdId: hid,
           accountId: local.id,
@@ -306,7 +307,8 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
           amount: m.amount,
           date: m.date,
           description: m.description,
-          categoryId: m.cardPayment ? null : suggest(m.type, m.description),
+          categoryId: m.cardPayment ? null : hint.categoryId,
+          fixed: !m.cardPayment && hint.fixed,
           paid: true,
           invoiceMonth: m.invoiceMonth,
           importHash: m.importHash,

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { getAccounts, getRecurrences, invoiceTotals, listTransactions } from "@/lib/queries";
+import { fixedCardCosts, getAccounts, getRecurrences, invoiceTotals, listTransactions } from "@/lib/queries";
 import { formatDate, formatMonth, monthEnd, monthStart, resolveMonth, todayISO } from "@/lib/dates";
 import { invoiceDueDate } from "@/lib/cards";
 import { formatMoney } from "@/lib/money";
@@ -20,12 +20,14 @@ export default async function BillsPage({
   const hid = user.householdId;
   const month = resolveMonth((await searchParams).m);
   const today = todayISO();
-  const [all, accounts, invoices, recurrences] = await Promise.all([
+  const [all, accounts, invoices, recurrences, fixedCosts] = await Promise.all([
     listTransactions(hid, { from: monthStart(month), to: monthEnd(month), billsOnly: true }),
     getAccounts(hid),
     invoiceTotals(hid, { month }),
     getRecurrences(hid),
+    fixedCardCosts(hid, month),
   ]);
+  const fixedTotal = fixedCosts.reduce((s, f) => s + f.amount, 0);
   const byDue = [...all].sort((a, b) => Number(a.paid) - Number(b.paid) || a.date.localeCompare(b.date));
   const toPay = byDue.filter((b) => b.type === "expense");
   const toReceive = byDue.filter((b) => b.type === "income");
@@ -118,6 +120,32 @@ export default async function BillsPage({
                 </li>
               );
             })}
+          </ul>
+        </>
+      )}
+
+      {fixedCosts.length > 0 && (
+        <>
+          <div className="mb-1 mt-6 flex items-baseline justify-between gap-2">
+            <h2 className="h2">Custos fixos no cartão</h2>
+            <Money cents={fixedTotal} className="text-sm font-semibold" />
+          </div>
+          <p className="mb-2 text-xs text-muted">
+            Assinaturas, seguros e mensalidades que já estão dentro das faturas acima — não somam de novo.
+          </p>
+          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+            {fixedCosts.map((f) => (
+              <li key={f.id} className="flex items-center gap-3 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">{f.description}</p>
+                  <p className="text-xs text-muted">
+                    {f.card} · {formatDate(f.date)}
+                    {f.category && ` · ${f.category}`}
+                  </p>
+                </div>
+                <Money cents={f.amount} className="text-sm" />
+              </li>
+            ))}
           </ul>
         </>
       )}

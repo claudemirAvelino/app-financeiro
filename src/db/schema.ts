@@ -161,6 +161,8 @@ export const transactions = pgTable(
     importHash: text("import_hash"),
     // Marca do lançamento do banco que foi absorvido por este (ex.: a entrada de uma transferência entre contas).
     mergedHash: text("merged_hash"),
+    // true = custo fixo mensal (assinatura, seguro, mensalidade), mesmo quando cobrado no cartão.
+    fixed: boolean("fixed").notNull().default(false),
     createdBy: uuid("created_by").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -211,6 +213,8 @@ export const rules = pgTable("rules", {
   categoryId: uuid("category_id")
     .notNull()
     .references(() => categories.id, { onDelete: "cascade" }),
+  // true = o que casa com a regra é custo fixo mensal.
+  fixed: boolean("fixed").notNull().default(false),
 });
 
 // Chaves de acesso à API (para cadastrar dados por fora do app). Guardamos só o hash.

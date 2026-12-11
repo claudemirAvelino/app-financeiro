@@ -264,7 +264,7 @@ export async function getGoals(householdId: string) {
 
 export async function getRules(householdId: string) {
   return db
-    .select({ id: rules.id, pattern: rules.pattern, categoryId: rules.categoryId, categoryName: categories.name })
+    .select({ id: rules.id, pattern: rules.pattern, categoryId: rules.categoryId, categoryName: categories.name, fixed: rules.fixed })
     .from(rules)
     .innerJoin(categories, eq(categories.id, rules.categoryId))
     .where(eq(rules.householdId, householdId))
@@ -346,4 +346,26 @@ export async function getSplits(householdId: string) {
     .innerJoin(transactions, eq(transactions.id, splits.transactionId))
     .where(eq(splits.householdId, householdId))
     .orderBy(asc(splits.person), desc(transactions.date));
+}
+
+/** Custos fixos cobrados no cartão (assinaturas, seguros…) que caem nas faturas do mês. */
+export async function fixedCardCosts(householdId: string, month: string) {
+  return db
+    .select({
+      id: transactions.id, description: transactions.description, amount: transactions.amount, date: transactions.date,
+      card: accounts.name, category: categories.name,
+    })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .leftJoin(categories, eq(categories.id, transactions.categoryId))
+    .where(
+      and(
+        eq(transactions.householdId, householdId),
+        eq(transactions.fixed, true),
+        eq(transactions.type, "expense"),
+        eq(accounts.type, "credit_card"),
+        eq(transactions.invoiceMonth, month),
+      ),
+    )
+    .orderBy(desc(transactions.amount));
 }

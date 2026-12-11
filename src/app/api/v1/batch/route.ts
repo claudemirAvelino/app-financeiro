@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { accounts, categories, rules, transactions } from "@/db/schema";
@@ -33,6 +33,8 @@ const ruleSchema = z.object({
   pattern: z.string().trim().min(3).max(80),
   category: z.string().trim().min(1),
   kind: z.enum(["income", "expense"]),
+  /** true = o que casa com a regra é custo fixo mensal (assinatura, seguro…). */
+  fixed: z.boolean().default(false),
 });
 
 const txSchema = z.object({
@@ -60,7 +62,7 @@ const bodySchema = z.object({
   transactions: z.array(z.unknown()).max(500).default([]),
 });
 
-type Result = { index: number; status: "created" | "exists" | "error"; message?: string; categorized?: number };
+type Result = { index: number; status: "created" | "exists" | "error"; message?: string; categorized?: number; fixed?: number };
 
 function issue(e: z.ZodError): string {
   const i = e.issues[0];
@@ -136,14 +138,28 @@ export async function POST(request: Request) {
     const pattern = normalizeDescription(r.pattern);
     const existing = await db.select().from(rules).where(eq(rules.householdId, hid));
     const dup = existing.some((x) => x.categoryId === cat.id && normalizeDescription(x.pattern) === pattern);
-    if (!dup) await db.insert(rules).values({ householdId: hid, pattern: r.pattern, categoryId: cat.id });
+    const dupRule = existing.find((x) => x.categoryId === cat.id && normalizeDescription(x.pattern) === pattern);
+    if (!dupRule) await db.insert(rules).values({ householdId: hid, pattern: r.pattern, categoryId: cat.id, fixed: r.fixed });
+    else if (r.fixed && !dupRule.fixed) await db.update(rules).set({ fixed: true }).where(eq(rules.id, dupRule.id));
+    let marked = 0;
+    if (r.fixed) {
+      const all = await db
+        .select({ id: transactions.id, description: transactions.description })
+        .from(transactions)
+        .where(and(eq(transactions.householdId, hid), eq(transactions.type, r.kind), eq(transactions.fixed, false)));
+      const hit = all.filter((t) => normalizeDescription(t.description).includes(pattern)).map((t) => t.id);
+      for (let i = 0; i < hit.length; i += 200) {
+        await db.update(transactions).set({ fixed: true }).where(inArray(transactions.id, hit.slice(i, i + 200)));
+      }
+      marked = hit.length;
+    }
     const open = await db
       .select({ id: transactions.id, description: transactions.description })
       .from(transactions)
       .where(and(eq(transactions.householdId, hid), eq(transactions.type, r.kind), isNull(transactions.categoryId)));
     const ids = open.filter((t) => normalizeDescription(t.description).includes(pattern)).map((t) => t.id);
     for (const id of ids) await db.update(transactions).set({ categoryId: cat.id }).where(eq(transactions.id, id));
-    out.rules.push({ index, status: dup ? "exists" : "created", categorized: ids.length });
+    out.rules.push({ index, status: dup ? "exists" : "created", categorized: ids.length, ...(r.fixed && { fixed: marked }) });
   }
 
   for (const [index, raw] of body.data.transactions.entries()) {

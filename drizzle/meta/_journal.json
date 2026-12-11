@@ -36,6 +36,13 @@
       "when": 1797016682621,
       "tag": "0004_red_blindfold",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797017398965,
+      "tag": "0005_cute_network",
+      "breakpoints": true
     }
   ]
 }
