@@ -13,7 +13,8 @@ const htmlHeaders = {
   ...noStore,
   "Content-Type": "text/html; charset=utf-8",
   "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-  "Referrer-Policy": "no-referrer",
+  // "no-referrer" faria o navegador enviar "Origin: null" no formulário, e a conferência de origem do POST falharia.
+  "Referrer-Policy": "same-origin",
 };
 
 function valid(p: URLSearchParams, callback: string) {
