@@ -8,6 +8,7 @@ import { parseOFX } from "../src/lib/import/ofx";
 import { parseCSV } from "../src/lib/import/csv";
 import { decodeBankFile } from "../src/lib/import";
 import { pickSettlement } from "../src/lib/settleMatch";
+import { pairOwnTransfers } from "../src/lib/ownTransfers";
 
 test("parseMoney", () => {
   assert.equal(parseMoney("1.234,56"), 123456);
@@ -205,4 +206,28 @@ test("baixa automática: escolhe o lançamento do banco que quita a previsão", 
   assert.equal(pickSettlement(emprestimo, [{ id: "y", amount: 120000, date: "2026-12-15", categoryId: null }]), null);
   // Fora da janela de dias não quita.
   assert.equal(pickSettlement(emprestimo, [{ id: "z", amount: 130621, date: "2026-12-28", categoryId: "emp" }]), null);
+});
+
+test("transferências entre contas próprias", () => {
+  const m = (id: string, accountId: string, type: "income" | "expense", amount: number, date: string, description: string) =>
+    ({ id, accountId, type, amount, date, description });
+  const rows = [
+    m("o1", "nu", "expense", 980000, "2026-12-07", "Transferência enviada pelo Pix|Maria Souza Lima"),
+    m("i1", "c6", "income", 980000, "2026-12-07", "MARIA SOUZA LIMA"),
+    m("o2", "caixa", "expense", 520000, "2026-12-07", "PIX ENVIADO"),
+    m("i2", "nu", "income", 520000, "2026-12-08", "Transferência Recebida|MARIA SOUZA LIMA"),
+    // Valor redondo sem o nome da família: pode ser coincidência, fica como está.
+    m("o3", "nu", "expense", 5000, "2026-12-09", "Pix enviado Padaria"),
+    m("i3", "c6", "income", 5000, "2026-12-09", "Pix recebido João"),
+    // Valor quebrado igual nos dois lados basta.
+    m("o4", "mp", "expense", 429429, "2026-12-10", "Pix enviado"),
+    m("i4", "nu", "income", 429429, "2026-12-10", "Transferência Recebida"),
+    // Mesma conta, mesmo dia: movimentação interna.
+    m("o5", "mp", "expense", 421220, "2026-12-10", "Dinheiro retirado"),
+    m("i5", "mp", "income", 421220, "2026-12-10", "Dinheiro retirado Invest"),
+    m("i6", "nu", "income", 1300000, "2026-12-11", "Transferência Recebida|EMPRESA LTDA"),
+  ];
+  const { between, internal } = pairOwnTransfers(rows, ["Maria Souza Lima"]);
+  assert.deepEqual(between.map((b) => `${b.expenseId}>${b.incomeId}>${b.toAccountId}`).sort(), ["o1>i1>c6", "o2>i2>nu", "o4>i4>nu"]);
+  assert.deepEqual(internal.sort(), ["i5", "o5"]);
 });

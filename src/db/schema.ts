@@ -159,6 +159,8 @@ export const transactions = pgTable(
       onDelete: "set null",
     }),
     importHash: text("import_hash"),
+    // Marca do lançamento do banco que foi absorvido por este (ex.: a entrada de uma transferência entre contas).
+    mergedHash: text("merged_hash"),
     createdBy: uuid("created_by").references(() => users.id, {
       onDelete: "set null",
     }),

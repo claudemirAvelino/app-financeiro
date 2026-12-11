@@ -1,10 +1,11 @@
 import "server-only";
 import { and, desc, eq, inArray, gte, isNotNull, isNull, like, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, bankConnections, transactions } from "@/db/schema";
+import { accounts, bankConnections, transactions, users } from "@/db/schema";
 import { addDays, todayISO } from "@/lib/dates";
 import { normalizeDescription } from "@/lib/import";
 import { getCategories, getRules } from "@/lib/queries";
+import { pairOwnTransfers } from "@/lib/ownTransfers";
 import { settleBills } from "@/lib/settle";
 import { fetchAccounts, fetchBills, fetchItem, fetchLoans, fetchTransactions, refreshItem, type PluggyItem } from "./client";
 import { PAYMENT_HASH_PREFIX, PENDING_HASH_PREFIX, billForPayment, billRefs, mapAccount, mapTransaction, toCents, txDate } from "./map";
@@ -103,9 +104,59 @@ export async function matchCardPayments(householdId: string): Promise<number> {
   return matched;
 }
 
+/**
+ * Transferências entre contas da própria família chegam do banco como uma despesa e uma receita.
+ * Aqui viram uma transferência só (ou movimentação interna, na mesma conta), para não inflar os totais.
+ */
+export async function matchOwnTransfers(householdId: string): Promise<number> {
+  const [rows, people] = await Promise.all([
+    db
+      .select({
+        id: transactions.id, accountId: transactions.accountId, type: transactions.type, amount: transactions.amount,
+        date: transactions.date, description: transactions.description, importHash: transactions.importHash,
+      })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(
+        and(
+          eq(transactions.householdId, householdId),
+          ne(transactions.type, "transfer"),
+          ne(accounts.type, "credit_card"),
+          eq(transactions.paid, true),
+          eq(transactions.bill, false),
+          like(transactions.importHash, "pluggy:%"),
+        ),
+      ),
+    db.select({ name: users.name }).from(users).where(eq(users.householdId, householdId)),
+  ]);
+  const hashOf = new Map(rows.map((r) => [r.id, r.importHash]));
+  const { between, internal } = pairOwnTransfers(
+    rows.map((r) => ({ ...r, type: r.type as "income" | "expense" })),
+    people.map((p) => p.name),
+  );
+  for (const m of between) {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(transactions)
+        .set({ type: "transfer", toAccountId: m.toAccountId, categoryId: null, mergedHash: hashOf.get(m.incomeId) })
+        .where(eq(transactions.id, m.expenseId));
+      await tx.delete(transactions).where(eq(transactions.id, m.incomeId));
+    });
+  }
+  for (const id of internal) {
+    await db
+      .update(transactions)
+      .set({ type: "transfer", toAccountId: sql`${transactions.accountId}`, categoryId: null })
+      .where(eq(transactions.id, id));
+  }
+  return between.length + internal.length / 2;
+}
+
 export type SyncResult = {
   imported: number;
   newAccounts: number;
+  /** Transferências entre contas próprias reconhecidas nesta sincronização. */
+  ownTransfers: number;
   status: string;
   /** O que o banco informou de cada conta nesta sincronização (para conferência). */
   /** Empréstimos e financiamentos que o banco informou (sem número de contrato). */
@@ -140,6 +191,14 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
     }
 
     const suggest = await categorizer(hid);
+    const merged = new Set(
+      (
+        await db
+          .select({ hash: transactions.mergedHash })
+          .from(transactions)
+          .where(and(eq(transactions.householdId, hid), isNotNull(transactions.mergedHash)))
+      ).map((r) => r.hash!),
+    );
     const remote = await fetchAccounts(conn.itemId);
     let imported = 0;
     let newAccounts = 0;
@@ -252,10 +311,12 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
           createdBy: opts.userId ?? null,
         });
       }
-      for (let i = 0; i < values.length; i += 500) {
+      // O que já foi absorvido por uma transferência entre contas não entra de novo.
+      const fresh = values.filter((v) => !merged.has(v.importHash));
+      for (let i = 0; i < fresh.length; i += 500) {
         const rows = await db
           .insert(transactions)
-          .values(values.slice(i, i + 500))
+          .values(fresh.slice(i, i + 500))
           .onConflictDoNothing({ target: [transactions.householdId, transactions.importHash] })
           .returning({ id: transactions.id });
         imported += rows.length;
@@ -295,6 +356,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
     }
     await matchCardPayments(hid);
     await settleBills(hid);
+    const ownTransfers = await matchOwnTransfers(hid);
 
     // Ancora o saldo no que o banco informa: o saldo inicial absorve tudo o que ficou fora do histórico importado.
     // No cartão, o saldo do banco é dívida, por isso entra negativo.
@@ -302,6 +364,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
       const [{ net }] = await db
         .select({
           net: sql<string>`coalesce(sum(case
+            when ${transactions.accountId} = ${a.id} and ${transactions.toAccountId} = ${a.id} then 0
             when ${transactions.accountId} = ${a.id} and ${transactions.type} = 'income' then ${transactions.amount}
             when ${transactions.accountId} = ${a.id} then -${transactions.amount}
             else ${transactions.amount} end), 0)`,
@@ -338,7 +401,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
         .slice(0, 8)
         .map((r) => ({ date: r.paidDate, amount: r.paidAmount })),
     }));
-    return { imported, newAccounts, status: item.status, remote: report, loans };
+    return { imported, newAccounts, ownTransfers, status: item.status, remote: report, loans };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Erro ao sincronizar.";
     await db

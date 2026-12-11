@@ -62,6 +62,8 @@ cartões e importa os lançamentos.
 - Pagamento de fatura: o crédito no cartão e o débito de mesmo valor na conta (±4 dias) viram uma transferência
   conta → cartão, para a despesa não contar duas vezes.
 - Desconectar apaga a conexão no Pluggy; contas e lançamentos já importados permanecem.
+- Transferências entre contas da própria família (mesmo valor saindo de uma conta e entrando em outra, no mesmo dia
+  ou no seguinte) viram uma transferência só e não contam como receita nem despesa.
 - Baixa automática: quando o pagamento ou recebimento de uma conta prevista (em "Contas do mês") chega pelo banco,
   o lançamento do banco assume o lugar da previsão, com valor e data reais — valor igual (±2%) ou mesma categoria
   com valor parecido, até 7 dias de diferença.
