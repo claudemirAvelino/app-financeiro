@@ -46,8 +46,10 @@ export type MappedTx = {
 };
 
 export const PAYMENT_HASH_PREFIX = "pluggy:pay:";
+/** Lançamento de cartão ainda não faturado (fatura aberta e parcelas futuras). */
+export const PENDING_HASH_PREFIX = "pluggy:pend:";
 
-/** Converte um lançamento do Pluggy; devolve null para os que não entram (pendentes, valor zero). */
+/** Converte um lançamento do Pluggy; devolve null para os que não entram (pendentes de conta, valor zero). */
 export type BillRef = { id: string; month: string; dueDate: string };
 
 /** Faturas do banco em forma enxuta: mês e data de vencimento de cada uma. */
@@ -69,7 +71,10 @@ export function mapTransaction(
   account: { type: AccountType; closingDay: number | null; dueDay: number | null },
   bills: BillRef[] = [],
 ): MappedTx | null {
-  if (t.status === "PENDING") return null;
+  // Em conta corrente, pendente ainda pode não acontecer. No cartão, "pendente" é o que ainda não
+  // entrou numa fatura fechada: a fatura aberta e as parcelas futuras, que precisam aparecer.
+  const pending = t.status === "PENDING";
+  if (pending && account.type !== "credit_card") return null;
   const raw = t.currencyCode !== "BRL" && t.amountInAccountCurrency != null ? t.amountInAccountCurrency : t.amount;
   const amount = toCents(raw);
   if (!amount) return null;
@@ -94,7 +99,7 @@ export function mapTransaction(
     invoiceMonth = cardPayment ? (billForPayment(date, bills) ?? addMonthsToMonth(open, -1)) : (billed ?? open);
   }
   return {
-    importHash: `${cardPayment ? PAYMENT_HASH_PREFIX : "pluggy:"}${t.id}`,
+    importHash: `${cardPayment ? PAYMENT_HASH_PREFIX : pending ? PENDING_HASH_PREFIX : "pluggy:"}${t.id}`,
     type,
     amount,
     date,

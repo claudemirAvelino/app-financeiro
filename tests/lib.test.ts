@@ -139,6 +139,8 @@ test("pluggy: cartão — fatura, parcela, moeda estrangeira e pagamento", () =>
   // Pagamento em 03/12 quita a fatura que vence em 05/12 (fechada em 25/11), não a de janeiro.
   const pg = mapTransaction(ptx({ id: "p1", type: "CREDIT", amount: -800, date: "2026-12-03T15:00:00.000Z", description: "Pagamento recebido" }), card)!;
   assert.deepEqual([pg.cardPayment, pg.invoiceMonth, pg.importHash, pg.type], [true, "2026-12", "pluggy:pay:p1", "income"]);
+  const aberta = mapTransaction(ptx({ id: "f1", status: "PENDING", date: "2027-03-10T15:00:00.000Z" }), card)!;
+  assert.deepEqual([aberta.importHash, aberta.invoiceMonth], ["pluggy:pend:f1", "2027-04"]);
   const estorno = mapTransaction(ptx({ type: "CREDIT", description: "Estorno loja" }), card)!;
   assert.equal(estorno.cardPayment, false);
 });

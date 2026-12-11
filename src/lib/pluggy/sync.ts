@@ -6,11 +6,12 @@ import { addDays, todayISO } from "@/lib/dates";
 import { normalizeDescription } from "@/lib/import";
 import { getCategories, getRules } from "@/lib/queries";
 import { fetchAccounts, fetchBills, fetchItem, fetchTransactions, refreshItem, type PluggyItem } from "./client";
-import { PAYMENT_HASH_PREFIX, billForPayment, billRefs, mapAccount, mapTransaction, toCents, txDate } from "./map";
+import { PAYMENT_HASH_PREFIX, PENDING_HASH_PREFIX, billForPayment, billRefs, mapAccount, mapTransaction, toCents, txDate } from "./map";
 
 type Connection = typeof bankConnections.$inferSelect;
 
 const HISTORY_DAYS = 90;
+const PENDING_WINDOW_DAYS = 60;
 /** Situações em que o banco exige que a pessoa refaça a conexão. */
 export const NEEDS_RECONNECT = ["LOGIN_ERROR", "WAITING_USER_INPUT", "WAITING_USER_ACTION"];
 
@@ -163,13 +164,40 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
 
       // Primeira vez: histórico recente. Depois: só o que o Pluggy registrou desde a última sincronização
       // (assim um lançamento que a pessoa apagou no app não volta).
+      // No cartão a leitura é sempre por data (últimos 60 dias em diante), para trazer de novo todos os
+      // pendentes e perceber quando um deles foi faturado ou cancelado.
+      const isCard = local.type === "credit_card";
+      const cardFrom = addDays(todayISO(), -PENDING_WINDOW_DAYS);
       const filter =
         isNew || !conn.lastSyncAt
           ? { dateFrom: addDays(todayISO(), -HISTORY_DAYS) }
-          : { createdAtFrom: new Date(conn.lastSyncAt.getTime() - 24 * 60 * 60 * 1000).toISOString() };
+          : isCard
+            ? { dateFrom: cardFrom }
+            : { createdAtFrom: new Date(conn.lastSyncAt.getTime() - 24 * 60 * 60 * 1000).toISOString() };
       const values = [];
       const fetched = await fetchTransactions(ra.id, filter);
-      const isCard = local.type === "credit_card";
+      if (isCard) {
+        // Pendentes já gravados: os que foram faturados trocam de marca (mantendo categoria e edições);
+        // os que sumiram do banco (cancelados ou relançados com outro id) saem.
+        const posted = new Set(fetched.filter((t) => t.status !== "PENDING").map((t) => t.id));
+        const stillPending = new Set(fetched.filter((t) => t.status === "PENDING").map((t) => t.id));
+        const old = await db
+          .select({ id: transactions.id, hash: transactions.importHash, date: transactions.date })
+          .from(transactions)
+          .where(and(eq(transactions.accountId, local.id), like(transactions.importHash, `${PENDING_HASH_PREFIX}%`)));
+        for (const o of old) {
+          const pid = o.hash!.slice(PENDING_HASH_PREFIX.length);
+          if (posted.has(pid)) {
+            await db
+              .update(transactions)
+              .set({ importHash: `pluggy:${pid}` })
+              .where(eq(transactions.id, o.id))
+              .catch(() => db.delete(transactions).where(eq(transactions.id, o.id)));
+          } else if (!stillPending.has(pid) && o.date >= cardFrom) {
+            await db.delete(transactions).where(eq(transactions.id, o.id));
+          }
+        }
+      }
       const rawBills = isCard ? await fetchBills(ra.id) : [];
       const bills = billRefs(rawBills);
       if (isCard) {
