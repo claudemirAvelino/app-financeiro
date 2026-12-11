@@ -5,7 +5,7 @@ import type { NextRequest } from "next/server";
 export function proxy(request: NextRequest) {
   const hasSession = request.cookies.has("fin_session");
   const { pathname } = request.nextUrl;
-  const isAuthPage = pathname === "/login" || pathname === "/cadastro";
+  const isAuthPage = pathname === "/login" || pathname === "/cadastro" || pathname.startsWith("/.well-known/oauth-");
   if (!hasSession && !isAuthPage) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
