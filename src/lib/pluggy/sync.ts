@@ -7,7 +7,7 @@ import { normalizeDescription } from "@/lib/import";
 import { getCategories, getRules } from "@/lib/queries";
 import { pairOwnTransfers } from "@/lib/ownTransfers";
 import { settleBills } from "@/lib/settle";
-import { fetchAccounts, fetchBills, fetchItem, fetchLoans, fetchTransactions, refreshItem, type PluggyItem } from "./client";
+import { fetchAccounts, fetchBills, fetchInvestments, fetchItem, fetchLoans, fetchTransactions, refreshItem, type PluggyItem } from "./client";
 import { PAYMENT_HASH_PREFIX, PENDING_HASH_PREFIX, billForPayment, billRefs, mapAccount, mapTransaction, toCents, txDate } from "./map";
 
 type Connection = typeof bankConnections.$inferSelect;
@@ -161,6 +161,8 @@ export type SyncResult = {
   /** O que o banco informou de cada conta nesta sincronização (para conferência). */
   /** Empréstimos e financiamentos que o banco informou (sem número de contrato). */
   loans: unknown[];
+  /** Investimentos que o banco informou (caixinhas, CDB, fundos…). */
+  investments: unknown[];
   remote: {
     name: string;
     type: string;
@@ -401,7 +403,11 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
         .slice(0, 8)
         .map((r) => ({ date: r.paidDate, amount: r.paidAmount })),
     }));
-    return { imported, newAccounts, ownTransfers, status: item.status, remote: report, loans };
+    const investments = (await fetchInvestments(conn.itemId)).map((i) => ({
+      name: i.name, type: i.type, subtype: i.subtype, balance: i.balance, invested: i.amountOriginal ?? i.amount,
+      profit: i.amountProfit, since: i.date, due: i.dueDate, rate: i.rate, rateType: i.rateType, status: i.status,
+    }));
+    return { imported, newAccounts, ownTransfers, status: item.status, remote: report, loans, investments };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Erro ao sincronizar.";
     await db

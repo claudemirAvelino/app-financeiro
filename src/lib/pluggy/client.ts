@@ -181,3 +181,28 @@ export async function fetchLoans(itemId: string): Promise<PluggyLoan[]> {
     return [];
   }
 }
+
+export type PluggyInvestment = {
+  id: string;
+  name: string;
+  type: string;
+  subtype: string | null;
+  balance: number;
+  amount: number | null;
+  amountProfit: number | null;
+  amountOriginal: number | null;
+  date: string | null;
+  dueDate: string | null;
+  rate: number | null;
+  rateType: string | null;
+  status: string | null;
+};
+
+/** Investimentos do item (caixinhas, CDB, fundos…). Nem todo banco informa; nesse caso devolve lista vazia. */
+export async function fetchInvestments(itemId: string): Promise<PluggyInvestment[]> {
+  try {
+    return (await request<Page<PluggyInvestment>>("GET", "investments", { query: { itemId, pageSize: 100 } })).results ?? [];
+  } catch {
+    return [];
+  }
+}
