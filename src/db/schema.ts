@@ -253,3 +253,17 @@ export const splits = pgTable(
   },
   (t) => [index("splits_household_idx").on(t.householdId), index("splits_transaction_idx").on(t.transactionId)],
 );
+
+/** OAuth grants dedicated to MCP; revoking the original API key cascades. */
+export const mcpGrants = pgTable("mcp_grants", {
+  codeHash: text("code_hash").primaryKey(),
+  apiKeyId: uuid("api_key_id").notNull().references(() => apiKeys.id, { onDelete: "cascade" }),
+  challenge: text("challenge").notNull(),
+  scope: text("scope").notNull(),
+  resource: text("resource").notNull(),
+  codeExpiresAt: timestamp("code_expires_at").notNull(),
+  accessHash: text("access_hash").unique(),
+  accessExpiresAt: timestamp("access_expires_at"),
+  refreshHash: text("refresh_hash").unique(),
+  refreshExpiresAt: timestamp("refresh_expires_at"),
+});
