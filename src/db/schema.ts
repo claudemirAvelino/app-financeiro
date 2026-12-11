@@ -38,6 +38,24 @@ export const sessions = pgTable("sessions", {
   expiresAt: timestamp("expires_at").notNull(),
 });
 
+// Conexões com bancos via Open Finance (Pluggy). Cada conexão é um "item" no Pluggy.
+export const bankConnections = pgTable(
+  "bank_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull().unique(),
+    connectorName: text("connector_name").notNull(),
+    status: text("status").notNull().default("UPDATING"),
+    lastSyncAt: timestamp("last_sync_at"),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("bank_connections_household_idx").on(t.householdId)],
+);
+
 export type AccountType = "checking" | "savings" | "cash" | "credit_card";
 
 export const accounts = pgTable(
@@ -54,6 +72,9 @@ export const accounts = pgTable(
     dueDay: integer("due_day"),
     creditLimit: integer("credit_limit"),
     archived: boolean("archived").notNull().default(false),
+    // Conta vinda do Open Finance (Pluggy): id da conta lá e a conexão de origem.
+    pluggyAccountId: text("pluggy_account_id").unique(),
+    connectionId: uuid("connection_id").references(() => bankConnections.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("accounts_household_idx").on(t.householdId)],

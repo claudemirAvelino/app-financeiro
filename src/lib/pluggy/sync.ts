@@ -1,0 +1,216 @@
+import "server-only";
+import { and, desc, eq, gte, isNotNull, isNull, like, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { accounts, bankConnections, transactions } from "@/db/schema";
+import { addDays, todayISO } from "@/lib/dates";
+import { normalizeDescription } from "@/lib/import";
+import { getCategories, getRules } from "@/lib/queries";
+import { fetchAccounts, fetchItem, fetchTransactions, refreshItem, type PluggyItem } from "./client";
+import { PAYMENT_HASH_PREFIX, mapAccount, mapTransaction, toCents } from "./map";
+
+type Connection = typeof bankConnections.$inferSelect;
+
+const HISTORY_DAYS = 90;
+/** Situações em que o banco exige que a pessoa refaça a conexão. */
+export const NEEDS_RECONNECT = ["LOGIN_ERROR", "WAITING_USER_INPUT", "WAITING_USER_ACTION"];
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Sugere categoria pelas regras da família e, na falta, pelo histórico de lançamentos iguais. */
+async function categorizer(householdId: string) {
+  const [history, rules, categories] = await Promise.all([
+    db
+      .select({ description: transactions.description, categoryId: transactions.categoryId, type: transactions.type })
+      .from(transactions)
+      .where(and(eq(transactions.householdId, householdId), isNotNull(transactions.categoryId)))
+      .orderBy(desc(transactions.createdAt))
+      .limit(3000),
+    getRules(householdId),
+    getCategories(householdId),
+  ]);
+  const kindOf = new Map(categories.map((c) => [c.id, c.kind]));
+  const byDescription = new Map<string, string>();
+  for (const h of history) {
+    const k = `${h.type}|${normalizeDescription(h.description)}`;
+    if (!byDescription.has(k)) byDescription.set(k, h.categoryId!);
+  }
+  const normRules = rules.map((r) => ({ pattern: normalizeDescription(r.pattern), categoryId: r.categoryId }));
+  return (type: "income" | "expense", description: string): string | null => {
+    const nd = normalizeDescription(description);
+    const rule = normRules.find((x) => nd.includes(x.pattern) && kindOf.get(x.categoryId) === type);
+    return rule?.categoryId ?? byDescription.get(`${type}|${nd}`) ?? null;
+  };
+}
+
+/**
+ * Junta o pagamento de fatura visto no cartão com a saída de mesmo valor na conta corrente,
+ * transformando os dois em uma transferência conta → cartão (para não contar a despesa duas vezes).
+ */
+export async function matchCardPayments(householdId: string): Promise<number> {
+  const payments = await db
+    .select()
+    .from(transactions)
+    .where(and(eq(transactions.householdId, householdId), like(transactions.importHash, `${PAYMENT_HASH_PREFIX}%`)));
+  let matched = 0;
+  for (const p of payments) {
+    const [debit] = await db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(
+        and(
+          eq(transactions.householdId, householdId),
+          eq(transactions.type, "expense"),
+          eq(transactions.amount, p.amount),
+          ne(accounts.type, "credit_card"),
+          like(transactions.importHash, "pluggy:%"),
+          gte(transactions.date, addDays(p.date, -4)),
+          lte(transactions.date, addDays(p.date, 4)),
+        ),
+      )
+      .orderBy(sql`abs(${transactions.date}::date - ${p.date}::date)`)
+      .limit(1);
+    if (!debit) continue;
+    await db.transaction(async (tx) => {
+      await tx
+        .update(transactions)
+        .set({ type: "transfer", toAccountId: p.accountId, invoiceMonth: p.invoiceMonth, categoryId: null, bill: false })
+        .where(eq(transactions.id, debit.id));
+      await tx.delete(transactions).where(eq(transactions.id, p.id));
+    });
+    matched++;
+  }
+  return matched;
+}
+
+export type SyncResult = { imported: number; newAccounts: number; status: string };
+
+export async function syncConnection(conn: Connection, opts: { refresh?: boolean; userId?: string } = {}): Promise<SyncResult> {
+  const hid = conn.householdId;
+  try {
+    let item: PluggyItem = await fetchItem(conn.itemId);
+    const stale = !item.lastUpdatedAt || Date.now() - new Date(item.lastUpdatedAt).getTime() > 60 * 60 * 1000;
+    if (opts.refresh && stale && item.status !== "UPDATING" && !NEEDS_RECONNECT.includes(item.status)) {
+      // Nem todo banco/plano aceita atualização sob demanda; se recusar, seguimos com o que já existe.
+      try {
+        item = await refreshItem(conn.itemId);
+      } catch {}
+    }
+    for (let i = 0; i < 15 && item.status === "UPDATING"; i++) {
+      await wait(3000);
+      item = await fetchItem(conn.itemId);
+    }
+
+    const suggest = await categorizer(hid);
+    const remote = await fetchAccounts(conn.itemId);
+    let imported = 0;
+    let newAccounts = 0;
+    for (const ra of remote) {
+      let [local] = await db.select().from(accounts).where(eq(accounts.pluggyAccountId, ra.id));
+      if (local && local.householdId !== hid) continue;
+      const isNew = !local;
+      if (!local) {
+        [local] = await db
+          .insert(accounts)
+          .values({ householdId: hid, pluggyAccountId: ra.id, connectionId: conn.id, ...mapAccount(ra, conn.connectorName) })
+          .returning();
+        newAccounts++;
+      } else if (local.connectionId !== conn.id) {
+        await db.update(accounts).set({ connectionId: conn.id }).where(eq(accounts.id, local.id));
+      }
+      if (local.archived) continue;
+
+      // Primeira vez: histórico recente. Depois: só o que o Pluggy registrou desde a última sincronização
+      // (assim um lançamento que a pessoa apagou no app não volta).
+      const filter =
+        isNew || !conn.lastSyncAt
+          ? { from: addDays(todayISO(), -HISTORY_DAYS) }
+          : { createdAtFrom: new Date(conn.lastSyncAt.getTime() - 24 * 60 * 60 * 1000).toISOString() };
+      const values = [];
+      for (const t of await fetchTransactions(ra.id, filter)) {
+        const m = mapTransaction(t, local);
+        if (!m) continue;
+        values.push({
+          householdId: hid,
+          accountId: local.id,
+          type: m.type,
+          amount: m.amount,
+          date: m.date,
+          description: m.description,
+          categoryId: m.cardPayment ? null : suggest(m.type, m.description),
+          paid: true,
+          invoiceMonth: m.invoiceMonth,
+          importHash: m.importHash,
+          createdBy: opts.userId ?? null,
+        });
+      }
+      for (let i = 0; i < values.length; i += 500) {
+        const rows = await db
+          .insert(transactions)
+          .values(values.slice(i, i + 500))
+          .onConflictDoNothing({ target: [transactions.householdId, transactions.importHash] })
+          .returning({ id: transactions.id });
+        imported += rows.length;
+      }
+
+      if (isNew && local.type !== "credit_card") {
+        // Ajusta o saldo inicial para o saldo do app bater com o saldo informado pelo banco.
+        const [{ net }] = await db
+          .select({
+            net: sql<string>`coalesce(sum(case
+              when ${transactions.accountId} = ${local.id} and ${transactions.type} = 'income' then ${transactions.amount}
+              when ${transactions.accountId} = ${local.id} then -${transactions.amount}
+              else ${transactions.amount} end), 0)`,
+          })
+          .from(transactions)
+          .where(
+            and(
+              eq(transactions.paid, true),
+              sql`(${transactions.accountId} = ${local.id} or ${transactions.toAccountId} = ${local.id})`,
+            ),
+          );
+        const balance = Math.sign(ra.balance) * toCents(ra.balance);
+        await db.update(accounts).set({ initialBalance: balance - Number(net) }).where(eq(accounts.id, local.id));
+      }
+    }
+    await matchCardPayments(hid);
+
+    const lastError = NEEDS_RECONNECT.includes(item.status)
+      ? "O banco pediu uma nova autorização. Toque em Reconectar."
+      : item.status === "OUTDATED"
+        ? (item.error?.message ?? "A última atualização no banco falhou; os dados podem estar atrasados.")
+        : null;
+    await db
+      .update(bankConnections)
+      .set({ status: item.status, lastSyncAt: new Date(), lastError, connectorName: item.connector?.name ?? conn.connectorName })
+      .where(eq(bankConnections.id, conn.id));
+    return { imported, newAccounts, status: item.status };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Erro ao sincronizar.";
+    await db
+      .update(bankConnections)
+      .set({ lastError: message.slice(0, 300) })
+      .where(eq(bankConnections.id, conn.id));
+    throw e;
+  }
+}
+
+/** Sincroniza em segundo plano as conexões da família que não são atualizadas há mais de 6 horas. */
+export async function syncStaleConnections(householdId: string): Promise<void> {
+  const limit = new Date(Date.now() - 6 * 60 * 60 * 1000);
+  const stale = await db
+    .select()
+    .from(bankConnections)
+    .where(
+      and(
+        eq(bankConnections.householdId, householdId),
+        notInArray(bankConnections.status, NEEDS_RECONNECT),
+        or(isNull(bankConnections.lastSyncAt), lt(bankConnections.lastSyncAt, limit)),
+      ),
+    );
+  for (const conn of stale) {
+    try {
+      await syncConnection(conn);
+    } catch {}
+  }
+}

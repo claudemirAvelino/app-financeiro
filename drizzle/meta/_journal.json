@@ -15,6 +15,13 @@
       "when": 1796963920339,
       "tag": "0001_purple_baron_strucker",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796996168039,
+      "tag": "0002_faithful_nick_fury",
+      "breakpoints": true
     }
   ]
 }

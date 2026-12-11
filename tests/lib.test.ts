@@ -101,3 +101,52 @@ test("CSV com vírgula (fatura) e colunas de crédito/débito", () => {
 test("decodifica Windows-1252", () => {
   assert.equal(decodeBankFile(new Uint8Array([0x63, 0x72, 0xe9, 0x64, 0x69, 0x74, 0x6f])), "crédito");
 });
+
+// ---------- Open Finance (Pluggy) ----------
+import { mapAccount, mapTransaction, txDate } from "../src/lib/pluggy/map";
+import type { PluggyAccount, PluggyTransaction } from "../src/lib/pluggy/client";
+
+const ptx = (o: Partial<PluggyTransaction>): PluggyTransaction => ({
+  id: "t1", accountId: "a1", date: "2026-12-05T15:00:00.000Z", description: "Mercado", type: "DEBIT",
+  amount: 123.45, amountInAccountCurrency: null, currencyCode: "BRL", creditCardMetadata: null, ...o,
+});
+const checking = { type: "checking" as const, closingDay: null, dueDay: null };
+const card = { type: "credit_card" as const, closingDay: 25, dueDay: 5 };
+
+test("pluggy: data do lançamento no fuso de São Paulo", () => {
+  assert.equal(txDate("2026-12-05T00:00:00.000Z"), "2026-12-05");
+  assert.equal(txDate("2026-12-05T02:30:00.000Z"), "2026-12-04");
+  assert.equal(txDate("2026-12-05T03:00:00.000Z"), "2026-12-05");
+  assert.equal(txDate("2026-12-05"), "2026-12-05");
+});
+
+test("pluggy: lançamento de conta corrente", () => {
+  const out = mapTransaction(ptx({}), checking)!;
+  assert.deepEqual([out.type, out.amount, out.date, out.invoiceMonth, out.importHash], ["expense", 12345, "2026-12-05", null, "pluggy:t1"]);
+  assert.equal(mapTransaction(ptx({ type: "CREDIT", amount: 10.1 }), checking)!.type, "income");
+  assert.equal(mapTransaction(ptx({ amount: -50 }), checking)!.amount, 5000);
+  assert.equal(mapTransaction(ptx({ status: "PENDING" }), checking), null);
+  assert.equal(mapTransaction(ptx({ amount: 0 }), checking), null);
+});
+
+test("pluggy: cartão — fatura, parcela, moeda estrangeira e pagamento", () => {
+  const compra = mapTransaction(ptx({ date: "2026-12-10T15:00:00.000Z", creditCardMetadata: { installmentNumber: 2, totalInstallments: 10 } }), card)!;
+  assert.equal(compra.invoiceMonth, "2027-01");
+  assert.equal(compra.description, "Mercado (2/10)");
+  assert.equal(compra.cardPayment, false);
+  const usd = mapTransaction(ptx({ amount: 10, currencyCode: "USD", amountInAccountCurrency: 55.2 }), card)!;
+  assert.equal(usd.amount, 5520);
+  // Pagamento em 03/12 quita a fatura que vence em 05/12 (fechada em 25/11), não a de janeiro.
+  const pg = mapTransaction(ptx({ id: "p1", type: "CREDIT", amount: -800, date: "2026-12-03T15:00:00.000Z", description: "Pagamento recebido" }), card)!;
+  assert.deepEqual([pg.cardPayment, pg.invoiceMonth, pg.importHash, pg.type], [true, "2026-12", "pluggy:pay:p1", "income"]);
+  const estorno = mapTransaction(ptx({ type: "CREDIT", description: "Estorno loja" }), card)!;
+  assert.equal(estorno.cardPayment, false);
+});
+
+test("pluggy: conta e cartão viram contas do app", () => {
+  const base: PluggyAccount = { id: "a", itemId: "i", type: "BANK", subtype: "CHECKING_ACCOUNT", number: "1", balance: 10, name: "Conta Corrente", marketingName: null, currencyCode: "BRL", creditData: null };
+  assert.deepEqual(mapAccount(base, "Itaú"), { name: "Itaú · Conta Corrente", type: "checking", closingDay: null, dueDay: null, creditLimit: null });
+  assert.equal(mapAccount({ ...base, subtype: "SAVINGS_ACCOUNT" }, "Itaú").type, "savings");
+  const c = mapAccount({ ...base, type: "CREDIT", subtype: "CREDIT_CARD", name: "Nubank Platinum", creditData: { balanceCloseDate: "2026-12-25T00:00:00.000Z", balanceDueDate: "2027-01-05T00:00:00.000Z", creditLimit: 5000 } }, "Nubank");
+  assert.deepEqual(c, { name: "Nubank Platinum", type: "credit_card", closingDay: 25, dueDay: 5, creditLimit: 500000 });
+});

@@ -48,3 +48,19 @@ Testes: `npm test` · Tipos: `npm run typecheck` · Lint: `npm run lint`
 - Sincronização automática via Open Finance (agregador como Pluggy/Belvo), reaproveitando o fluxo de importação.
 - Leitura de fatura em PDF ou foto de cupom.
 - Lembretes de vencimento por e-mail ou notificação.
+
+## Open Finance (Pluggy)
+
+Com `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET` configurados, a tela **Contas e cartões** ganha a seção
+"Bancos conectados": a pessoa autoriza o banco pelo widget do Pluggy (somente leitura) e o app cria as contas e
+cartões e importa os lançamentos.
+
+- Primeira sincronização: últimos 90 dias; o saldo inicial da conta é ajustado para bater com o saldo do banco.
+- Depois: só o que o Pluggy registrou desde a última sincronização (botão "Sincronizar agora" ou automaticamente,
+  em segundo plano, quando alguém abre o app e a conexão está há mais de 6 horas sem atualizar).
+- Lançamentos pendentes não entram; cada lançamento é importado uma única vez (`importHash = pluggy:<id>`).
+- Pagamento de fatura: o crédito no cartão e o débito de mesmo valor na conta (±4 dias) viram uma transferência
+  conta → cartão, para a despesa não contar duas vezes.
+- Desconectar apaga a conexão no Pluggy; contas e lançamentos já importados permanecem.
+
+O código fica em `src/lib/pluggy/` (cliente da API, conversões e sincronização) e `src/actions/bank.ts`.

@@ -1,5 +1,11 @@
 import Link from "next/link";
+import { asc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { bankConnections } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
+import { pluggyConfigured } from "@/lib/pluggy/client";
+import { NEEDS_RECONNECT } from "@/lib/pluggy/sync";
+import { BankConnections } from "@/components/BankConnections";
 import { getAccounts, invoiceTotals } from "@/lib/queries";
 import { formatMonth, todayISO } from "@/lib/dates";
 import { invoiceMonthFor } from "@/lib/cards";
@@ -9,10 +15,18 @@ import { AccountButton } from "@/components/AccountDialog";
 import { Empty, Money, PageHeader, Progress } from "@/components/ui";
 
 export const metadata = { title: "Contas e cartões" };
+// Conectar/sincronizar um banco espera a resposta do Pluggy.
+export const maxDuration = 60;
+
+const syncFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
 
 export default async function AccountsPage() {
   const user = await requireUser();
-  const [accounts, invoices] = await Promise.all([getAccounts(user.householdId), invoiceTotals(user.householdId)]);
+  const [accounts, invoices, connections] = await Promise.all([
+    getAccounts(user.householdId),
+    invoiceTotals(user.householdId),
+    db.select().from(bankConnections).where(eq(bankConnections.householdId, user.householdId)).orderBy(asc(bankConnections.createdAt)),
+  ]);
   const today = todayISO();
   const cash = accounts.filter((a) => a.type !== "credit_card");
   const cards = accounts.filter((a) => a.type === "credit_card");
@@ -84,6 +98,19 @@ export default async function AccountsPage() {
           })}
         </ul>
       )}
+
+      <h2 className="h2 mb-2 mt-8">Bancos conectados (Open Finance)</h2>
+      <BankConnections
+        configured={pluggyConfigured()}
+        connections={connections.map((c) => ({
+          id: c.id,
+          name: c.connectorName,
+          needsReconnect: NEEDS_RECONNECT.includes(c.status),
+          lastSync: c.lastSyncAt ? syncFormat.format(c.lastSyncAt) : null,
+          lastError: c.lastError,
+          accounts: accounts.filter((a) => a.connectionId === c.id).map((a) => a.name),
+        }))}
+      />
     </>
   );
 }
