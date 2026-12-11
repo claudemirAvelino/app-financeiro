@@ -27,3 +27,8 @@ export function normalizeDescription(s: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** A descrição indica parcela ("3/10", "(4/4)")? Parcelamento é custo temporário, não custo fixo. */
+export function looksLikeInstallment(description: string): boolean {
+  return /(^|[^\d/])\d{1,2}\/\d{1,2}(?![\d/])/.test(description);
+}

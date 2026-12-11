@@ -6,7 +6,7 @@ import { invoiceMonthFor, invoiceDueDate } from "../src/lib/cards";
 import { occurrencesBetween } from "../src/lib/recurrence";
 import { parseOFX } from "../src/lib/import/ofx";
 import { parseCSV } from "../src/lib/import/csv";
-import { decodeBankFile } from "../src/lib/import";
+import { decodeBankFile, looksLikeInstallment } from "../src/lib/import";
 import { pickSettlement } from "../src/lib/settleMatch";
 import { pairOwnTransfers } from "../src/lib/ownTransfers";
 
@@ -230,4 +230,13 @@ test("transferências entre contas próprias", () => {
   const { between, internal } = pairOwnTransfers(rows, ["Maria Souza Lima"]);
   assert.deepEqual(between.map((b) => `${b.expenseId}>${b.incomeId}>${b.toAccountId}`).sort(), ["o1>i1>c6", "o2>i2>nu", "o4>i4>nu"]);
   assert.deepEqual(internal.sort(), ["i5", "o5"]);
+});
+
+test("parcelamento não é custo fixo", () => {
+  assert.equal(looksLikeInstallment("YOUSE AUTO*8853-03/10 BRASILIA BRA"), true);
+  assert.equal(looksLikeInstallment("EBN *PLAYSTATION CURITIBA BRA (4/4)"), true);
+  assert.equal(looksLikeInstallment("All Drive 1/2"), true);
+  assert.equal(looksLikeInstallment("APPLE.COM/BILL SAO PAULO BRA"), false);
+  assert.equal(looksLikeInstallment("NETFLIX.COM SAO PAULO BRA"), false);
+  assert.equal(looksLikeInstallment("Compra 12/03/2026"), false);
 });

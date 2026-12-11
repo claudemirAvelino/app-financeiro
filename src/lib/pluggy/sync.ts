@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, gte, isNotNull, isNull, like, lt, lte, ne, notI
 import { db } from "@/db";
 import { accounts, bankConnections, transactions, users } from "@/db/schema";
 import { addDays, todayISO } from "@/lib/dates";
-import { normalizeDescription } from "@/lib/import";
+import { looksLikeInstallment, normalizeDescription } from "@/lib/import";
 import { getCategories, getRules } from "@/lib/queries";
 import { pairOwnTransfers } from "@/lib/ownTransfers";
 import { settleBills } from "@/lib/settle";
@@ -308,7 +308,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
           date: m.date,
           description: m.description,
           categoryId: m.cardPayment ? null : hint.categoryId,
-          fixed: !m.cardPayment && hint.fixed,
+          fixed: !m.cardPayment && hint.fixed && !looksLikeInstallment(m.description),
           paid: true,
           invoiceMonth: m.invoiceMonth,
           importHash: m.importHash,

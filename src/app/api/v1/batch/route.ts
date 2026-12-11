@@ -9,7 +9,7 @@ import { invoiceMonthFor } from "@/lib/cards";
 import { insertNewTransaction } from "@/lib/createTx";
 import { isISODate } from "@/lib/dates";
 import { CATEGORY_COLORS } from "@/lib/defaults";
-import { normalizeDescription } from "@/lib/import";
+import { looksLikeInstallment, normalizeDescription } from "@/lib/import";
 
 const date = z.string().refine(isISODate, "data inválida (use AAAA-MM-DD)");
 const cents = z.number().int().positive().max(1_000_000_000);
@@ -62,7 +62,7 @@ const bodySchema = z.object({
   transactions: z.array(z.unknown()).max(500).default([]),
 });
 
-type Result = { index: number; status: "created" | "exists" | "error"; message?: string; categorized?: number; fixed?: number };
+type Result = { index: number; status: "created" | "exists" | "error"; message?: string; categorized?: number; fixed?: number; unfixed?: number };
 
 function issue(e: z.ZodError): string {
   const i = e.issues[0];
@@ -142,15 +142,24 @@ export async function POST(request: Request) {
     if (!dupRule) await db.insert(rules).values({ householdId: hid, pattern: r.pattern, categoryId: cat.id, fixed: r.fixed });
     else if (r.fixed && !dupRule.fixed) await db.update(rules).set({ fixed: true }).where(eq(rules.id, dupRule.id));
     let marked = 0;
+    let unmarked = 0;
     if (r.fixed) {
+      // Parcelamento é custo temporário: nunca entra como custo fixo (e sai, se tiver entrado antes).
       const all = await db
-        .select({ id: transactions.id, description: transactions.description })
+        .select({ id: transactions.id, description: transactions.description, fixed: transactions.fixed, parts: transactions.installmentTotal })
         .from(transactions)
-        .where(and(eq(transactions.householdId, hid), eq(transactions.type, r.kind), eq(transactions.fixed, false)));
-      const hit = all.filter((t) => normalizeDescription(t.description).includes(pattern)).map((t) => t.id);
+        .where(and(eq(transactions.householdId, hid), eq(transactions.type, r.kind)));
+      const matches = all.filter((t) => normalizeDescription(t.description).includes(pattern));
+      const temporary = (t: (typeof all)[number]) => (t.parts ?? 1) > 1 || looksLikeInstallment(t.description);
+      const hit = matches.filter((t) => !t.fixed && !temporary(t)).map((t) => t.id);
+      const undo = matches.filter((t) => t.fixed && temporary(t)).map((t) => t.id);
       for (let i = 0; i < hit.length; i += 200) {
         await db.update(transactions).set({ fixed: true }).where(inArray(transactions.id, hit.slice(i, i + 200)));
       }
+      for (let i = 0; i < undo.length; i += 200) {
+        await db.update(transactions).set({ fixed: false }).where(inArray(transactions.id, undo.slice(i, i + 200)));
+      }
+      unmarked = undo.length;
       marked = hit.length;
     }
     const open = await db
@@ -159,7 +168,7 @@ export async function POST(request: Request) {
       .where(and(eq(transactions.householdId, hid), eq(transactions.type, r.kind), isNull(transactions.categoryId)));
     const ids = open.filter((t) => normalizeDescription(t.description).includes(pattern)).map((t) => t.id);
     for (const id of ids) await db.update(transactions).set({ categoryId: cat.id }).where(eq(transactions.id, id));
-    out.rules.push({ index, status: dup ? "exists" : "created", categorized: ids.length, ...(r.fixed && { fixed: marked }) });
+    out.rules.push({ index, status: dup ? "exists" : "created", categorized: ids.length, ...(r.fixed && { fixed: marked, unfixed: unmarked }) });
   }
 
   for (const [index, raw] of body.data.transactions.entries()) {
