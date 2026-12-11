@@ -70,7 +70,25 @@ export async function matchCardPayments(householdId: string): Promise<number> {
       )
       .orderBy(sql`abs(${transactions.date}::date - ${p.date}::date)`)
       .limit(1);
-    if (!debit) continue;
+    if (!debit) {
+      // Pagamento que já tinha virado transferência e voltou numa nova leitura do histórico: é repetido.
+      const [done] = await db
+        .select({ id: transactions.id })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.householdId, householdId),
+            eq(transactions.type, "transfer"),
+            eq(transactions.toAccountId, p.accountId),
+            eq(transactions.amount, p.amount),
+            gte(transactions.date, addDays(p.date, -4)),
+            lte(transactions.date, addDays(p.date, 4)),
+          ),
+        )
+        .limit(1);
+      if (done) await db.delete(transactions).where(eq(transactions.id, p.id));
+      continue;
+    }
     await db.transaction(async (tx) => {
       await tx
         .update(transactions)
@@ -105,6 +123,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
     const remote = await fetchAccounts(conn.itemId);
     let imported = 0;
     let newAccounts = 0;
+    const synced: { id: string; isCard: boolean; balance: number }[] = [];
     for (const ra of remote) {
       let [local] = await db.select().from(accounts).where(eq(accounts.pluggyAccountId, ra.id));
       if (local && local.householdId !== hid) continue;
@@ -157,28 +176,25 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
           .returning({ id: transactions.id });
         imported += rows.length;
       }
-
-      if (isNew && local.type !== "credit_card") {
-        // Ajusta o saldo inicial para o saldo do app bater com o saldo informado pelo banco.
-        const [{ net }] = await db
-          .select({
-            net: sql<string>`coalesce(sum(case
-              when ${transactions.accountId} = ${local.id} and ${transactions.type} = 'income' then ${transactions.amount}
-              when ${transactions.accountId} = ${local.id} then -${transactions.amount}
-              else ${transactions.amount} end), 0)`,
-          })
-          .from(transactions)
-          .where(
-            and(
-              eq(transactions.paid, true),
-              sql`(${transactions.accountId} = ${local.id} or ${transactions.toAccountId} = ${local.id})`,
-            ),
-          );
-        const balance = Math.sign(ra.balance) * toCents(ra.balance);
-        await db.update(accounts).set({ initialBalance: balance - Number(net) }).where(eq(accounts.id, local.id));
-      }
+      synced.push({ id: local.id, isCard: local.type === "credit_card", balance: Math.sign(ra.balance) * toCents(ra.balance) });
     }
     await matchCardPayments(hid);
+
+    // Ancora o saldo no que o banco informa: o saldo inicial absorve tudo o que ficou fora do histórico importado.
+    // No cartão, o saldo do banco é dívida, por isso entra negativo.
+    for (const a of synced) {
+      const [{ net }] = await db
+        .select({
+          net: sql<string>`coalesce(sum(case
+            when ${transactions.accountId} = ${a.id} and ${transactions.type} = 'income' then ${transactions.amount}
+            when ${transactions.accountId} = ${a.id} then -${transactions.amount}
+            else ${transactions.amount} end), 0)`,
+        })
+        .from(transactions)
+        .where(and(eq(transactions.paid, true), sql`(${transactions.accountId} = ${a.id} or ${transactions.toAccountId} = ${a.id})`));
+      const target = a.isCard ? -Math.abs(a.balance) : a.balance;
+      await db.update(accounts).set({ initialBalance: target - Number(net) }).where(eq(accounts.id, a.id));
+    }
 
     const lastError = NEEDS_RECONNECT.includes(item.status)
       ? "O banco pediu uma nova autorização. Toque em Reconectar."
