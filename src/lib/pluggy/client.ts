@@ -42,7 +42,7 @@ export type PluggyTransaction = {
   amountInAccountCurrency: number | null;
   currencyCode: string;
   status?: "PENDING" | "POSTED";
-  creditCardMetadata: { installmentNumber?: number; totalInstallments?: number } | null;
+  creditCardMetadata: { installmentNumber?: number; totalInstallments?: number; billId?: string | null } | null;
 };
 
 type Page<T> = { results: T[]; page: number; totalPages: number };
@@ -139,4 +139,15 @@ export async function fetchTransactions(
     after = cursor;
   }
   return all;
+}
+
+export type PluggyBill = { id: string; dueDate: string; billClosingDate: string | null; totalAmount: number };
+
+/** Faturas fechadas do cartão. Nem todo banco informa; nesse caso devolve lista vazia. */
+export async function fetchBills(accountId: string): Promise<PluggyBill[]> {
+  try {
+    return (await request<Page<PluggyBill>>("GET", "bills", { query: { accountId, pageSize: 100 } })).results ?? [];
+  } catch {
+    return [];
+  }
 }

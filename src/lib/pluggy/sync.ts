@@ -1,12 +1,12 @@
 import "server-only";
-import { and, desc, eq, gte, isNotNull, isNull, like, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, gte, isNotNull, isNull, like, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, bankConnections, transactions } from "@/db/schema";
 import { addDays, todayISO } from "@/lib/dates";
 import { normalizeDescription } from "@/lib/import";
 import { getCategories, getRules } from "@/lib/queries";
-import { fetchAccounts, fetchItem, fetchTransactions, refreshItem, type PluggyItem } from "./client";
-import { PAYMENT_HASH_PREFIX, mapAccount, mapTransaction, toCents } from "./map";
+import { fetchAccounts, fetchBills, fetchItem, fetchTransactions, refreshItem, type PluggyItem } from "./client";
+import { PAYMENT_HASH_PREFIX, billForPayment, billRefs, mapAccount, mapTransaction, toCents, txDate } from "./map";
 
 type Connection = typeof bankConnections.$inferSelect;
 
@@ -106,7 +106,16 @@ export type SyncResult = {
   newAccounts: number;
   status: string;
   /** O que o banco informou de cada conta nesta sincronização (para conferência). */
-  remote: { name: string; type: string; bankBalance: number; fetched: number; creditData: unknown }[];
+  remote: {
+    name: string;
+    type: string;
+    bankBalance: number;
+    fetched: number;
+    withBill?: number;
+    closingDay?: number | null;
+    dueDay?: number | null;
+    bills?: { due: string; closing: string | null; total: number }[];
+  }[];
 };
 
 export async function syncConnection(conn: Connection, opts: { refresh?: boolean; userId?: string } = {}): Promise<SyncResult> {
@@ -159,9 +168,37 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
           : { createdAtFrom: new Date(conn.lastSyncAt.getTime() - 24 * 60 * 60 * 1000).toISOString() };
       const values = [];
       const fetched = await fetchTransactions(ra.id, filter);
-      report.push({ name: local.name, type: local.type, bankBalance: ra.balance, fetched: fetched.length, creditData: ra.creditData });
+      const isCard = local.type === "credit_card";
+      const rawBills = isCard ? await fetchBills(ra.id) : [];
+      const bills = billRefs(rawBills);
+      if (isCard) {
+        // Dias de fechamento e vencimento conforme a fatura mais recente do banco.
+        const last = [...rawBills].sort((a, b) => b.dueDate.localeCompare(a.dueDate))[0];
+        const dueIso = last?.dueDate ?? ra.creditData?.balanceDueDate;
+        const closeIso = last?.billClosingDate ?? ra.creditData?.balanceCloseDate;
+        const dueDay = dueIso ? Number(txDate(dueIso).slice(8, 10)) : local.dueDay;
+        const closingDay = closeIso ? Number(txDate(closeIso).slice(8, 10)) : local.closingDay;
+        if (dueDay !== local.dueDay || closingDay !== local.closingDay) {
+          [local] = await db.update(accounts).set({ dueDay, closingDay }).where(eq(accounts.id, local.id)).returning();
+        }
+      }
+      report.push({
+        name: local.name,
+        type: local.type,
+        bankBalance: ra.balance,
+        fetched: fetched.length,
+        ...(isCard && {
+          withBill: fetched.filter((t) => t.creditCardMetadata?.billId).length,
+          closingDay: local.closingDay,
+          dueDay: local.dueDay,
+          bills: rawBills
+            .map((b) => ({ due: txDate(b.dueDate), closing: b.billClosingDate ? txDate(b.billClosingDate) : null, total: b.totalAmount }))
+            .sort((a, b) => b.due.localeCompare(a.due))
+            .slice(0, 6),
+        }),
+      });
       for (const t of fetched) {
-        const m = mapTransaction(t, local);
+        const m = mapTransaction(t, local, bills);
         if (!m) continue;
         values.push({
           householdId: hid,
@@ -184,6 +221,37 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
           .onConflictDoNothing({ target: [transactions.householdId, transactions.importHash] })
           .returning({ id: transactions.id });
         imported += rows.length;
+      }
+      if (isCard) {
+        // Corrige a fatura dos lançamentos que já estavam no app (o banco pode informar a fatura depois).
+        const byMonth = new Map<string, string[]>();
+        for (const v of values) {
+          if (!v.invoiceMonth) continue;
+          byMonth.set(v.invoiceMonth, [...(byMonth.get(v.invoiceMonth) ?? []), v.importHash]);
+        }
+        for (const [month, hashes] of byMonth) {
+          for (let i = 0; i < hashes.length; i += 500) {
+            await db
+              .update(transactions)
+              .set({ invoiceMonth: month })
+              .where(
+                and(
+                  eq(transactions.householdId, hid),
+                  inArray(transactions.importHash, hashes.slice(i, i + 500)),
+                  ne(transactions.invoiceMonth, month),
+                ),
+              );
+          }
+        }
+        // Pagamentos que já viraram transferência: a fatura quitada é a de vencimento mais próximo.
+        const paid = await db
+          .select({ id: transactions.id, date: transactions.date, invoiceMonth: transactions.invoiceMonth })
+          .from(transactions)
+          .where(and(eq(transactions.householdId, hid), eq(transactions.type, "transfer"), eq(transactions.toAccountId, local.id)));
+        for (const p of paid) {
+          const month = billForPayment(p.date, bills);
+          if (month && month !== p.invoiceMonth) await db.update(transactions).set({ invoiceMonth: month }).where(eq(transactions.id, p.id));
+        }
       }
       synced.push({ id: local.id, isCard: local.type === "credit_card", balance: Math.sign(ra.balance) * toCents(ra.balance) });
     }

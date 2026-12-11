@@ -48,9 +48,26 @@ export type MappedTx = {
 export const PAYMENT_HASH_PREFIX = "pluggy:pay:";
 
 /** Converte um lançamento do Pluggy; devolve null para os que não entram (pendentes, valor zero). */
+export type BillRef = { id: string; month: string; dueDate: string };
+
+/** Faturas do banco em forma enxuta: mês e data de vencimento de cada uma. */
+export function billRefs(bills: { id: string; dueDate: string }[]): BillRef[] {
+  return bills.map((b) => ({ id: b.id, dueDate: txDate(b.dueDate), month: txDate(b.dueDate).slice(0, 7) }));
+}
+
+const dayDiff = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+
+/** A fatura que um pagamento quitou: a de vencimento mais próximo da data do pagamento (até 20 dias). */
+export function billForPayment(date: string, bills: BillRef[]): string | null {
+  let best: BillRef | null = null;
+  for (const b of bills) if (!best || dayDiff(b.dueDate, date) < dayDiff(best.dueDate, date)) best = b;
+  return best && dayDiff(best.dueDate, date) <= 20 ? best.month : null;
+}
+
 export function mapTransaction(
   t: PluggyTransaction,
   account: { type: AccountType; closingDay: number | null; dueDay: number | null },
+  bills: BillRef[] = [],
 ): MappedTx | null {
   if (t.status === "PENDING") return null;
   const raw = t.currencyCode !== "BRL" && t.amountInAccountCurrency != null ? t.amountInAccountCurrency : t.amount;
@@ -71,7 +88,10 @@ export function mapTransaction(
     const open = invoiceMonthFor(date, account.closingDay ?? 1, account.dueDay ?? 10);
     cardPayment = type === "income" && /\b(pagamento|pagto|pgto)\b/.test(normalizeDescription(description));
     // O pagamento quita a última fatura já fechada, não a que está aberta no dia.
-    invoiceMonth = cardPayment ? addMonthsToMonth(open, -1) : open;
+    // Quando o banco diz em qual fatura o lançamento entrou, vale o banco; o cálculo pelo dia de
+    // fechamento fica para o que ainda não foi faturado.
+    const billed = bills.find((b) => b.id === t.creditCardMetadata?.billId)?.month;
+    invoiceMonth = cardPayment ? (billForPayment(date, bills) ?? addMonthsToMonth(open, -1)) : (billed ?? open);
   }
   return {
     importHash: `${cardPayment ? PAYMENT_HASH_PREFIX : "pluggy:"}${t.id}`,

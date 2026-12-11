@@ -166,3 +166,21 @@ test("pluggy: assinatura do webhook", () => {
   assert.equal(validPluggySignature(body, null, "whsec_abc", now), false);
   assert.equal(validPluggySignature(body, "v1=zz", "whsec_abc", now), false);
 });
+
+import { billForPayment, billRefs } from "../src/lib/pluggy/map";
+
+test("pluggy: fatura informada pelo banco vale mais que o cálculo", () => {
+  const bills = billRefs([
+    { id: "b-nov", dueDate: "2026-11-10T00:00:00.000Z" },
+    { id: "b-dez", dueDate: "2026-12-10T00:00:00.000Z" },
+  ]);
+  const naFatura = mapTransaction(ptx({ date: "2026-10-28T15:00:00.000Z", creditCardMetadata: { billId: "b-dez" } }), card, bills)!;
+  assert.equal(naFatura.invoiceMonth, "2026-12");
+  const semFatura = mapTransaction(ptx({ date: "2026-12-10T15:00:00.000Z" }), card, bills)!;
+  assert.equal(semFatura.invoiceMonth, "2027-01");
+  assert.equal(billForPayment("2026-11-05", bills), "2026-11");
+  assert.equal(billForPayment("2026-12-12", bills), "2026-12");
+  assert.equal(billForPayment("2026-08-01", bills), null);
+  const pg = mapTransaction(ptx({ id: "p2", type: "CREDIT", date: "2026-11-05T15:00:00.000Z", description: "Pagamento recebido" }), card, bills)!;
+  assert.equal(pg.invoiceMonth, "2026-11");
+});
