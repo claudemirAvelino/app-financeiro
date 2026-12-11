@@ -143,9 +143,12 @@ export function BankConnections({ connections, configured }: { connections: Bank
             if (existing) {
               setWidget(null);
               run("finish", async () => report(await finishBankConnection(existing)));
-            } else if (String(e.code ?? e.message).includes("ITEM_USER_ALREADY_EXISTS")) {
+            } else if (`${e.code ?? ""} ${e.message ?? ""}`.includes("ITEM_USER_ALREADY_EXISTS")) {
+              setWidget(null);
               setMessage({
-                text: "Este banco já tem uma conexão no Pluggy feita fora do app. Apague-a no painel do Pluggy e conecte de novo por aqui.",
+                text: connections.length
+                  ? "Essa conexão já existe. Se ela já aparece acima, toque em Sincronizar agora: uma conexão traz todas as contas daquele login."
+                  : "Essa conexão já existe no Pluggy, feita fora do app. Apague-a no painel do Pluggy e conecte de novo por aqui.",
                 error: true,
               });
             } else {
