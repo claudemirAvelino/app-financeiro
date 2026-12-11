@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useState } from "react";
 import type { AccountType, CategoryKind } from "@/db/schema";
+import { SplitDialog, type SplitTarget } from "./SplitDialog";
 import { TransactionDialog, type TxInitial } from "./TransactionDialog";
 
 export type AccountOption = {
@@ -17,6 +18,8 @@ type Ctx = {
   categories: CategoryOption[];
   today: string;
   openTransaction: (initial?: TxInitial) => void;
+  /** Abre a divisão de um gasto com outras pessoas. */
+  openSplit: (target: SplitTarget) => void;
 };
 
 const AppDataContext = createContext<Ctx | null>(null);
@@ -43,9 +46,15 @@ export function AppDataProvider({
     (initial: TxInitial = {}) => setDialog((d) => ({ key: (d?.key ?? 0) + 1, initial })),
     [],
   );
+  const [split, setSplit] = useState<SplitTarget | null>(null);
+  const openSplit = useCallback((target: SplitTarget) => {
+    setDialog(null);
+    setSplit(target);
+  }, []);
   return (
-    <AppDataContext.Provider value={{ accounts, categories, today, openTransaction }}>
+    <AppDataContext.Provider value={{ accounts, categories, today, openTransaction, openSplit }}>
       {children}
+      {split && <SplitDialog key={split.id} target={split} onClose={() => setSplit(null)} />}
       {dialog && (
         <TransactionDialog key={dialog.key} initial={dialog.initial} onClose={() => setDialog(null)} />
       )}

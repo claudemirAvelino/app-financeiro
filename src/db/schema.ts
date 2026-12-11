@@ -225,3 +225,23 @@ export const apiKeys = pgTable("api_keys", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   lastUsedAt: timestamp("last_used_at"),
 });
+
+// Divisão de um gasto com outras pessoas: quanto cada uma deve e se já pagou.
+export const splits = pgTable(
+  "splits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    transactionId: uuid("transaction_id")
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    person: text("person").notNull(),
+    amount: integer("amount").notNull(),
+    paid: boolean("paid").notNull().default(false),
+    paidAt: date("paid_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("splits_household_idx").on(t.householdId), index("splits_transaction_idx").on(t.transactionId)],
+);

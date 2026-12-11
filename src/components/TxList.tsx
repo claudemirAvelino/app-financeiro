@@ -25,7 +25,7 @@ function PayButton({ id, label }: { id: string; label: string }) {
 }
 
 export function TxList({ rows, groupByDay = true }: { rows: TxRow[]; groupByDay?: boolean }) {
-  const { openTransaction, today } = useAppData();
+  const { openTransaction, openSplit, today } = useAppData();
   const groups: { day: string; items: TxRow[] }[] = [];
   for (const r of rows) {
     const last = groups[groups.length - 1];
@@ -83,6 +83,19 @@ export function TxList({ rows, groupByDay = true }: { rows: TxRow[]; groupByDay?
                         )}
                       </p>
                     </div>
+                    {t.splitCount > 0 && (
+                      <button
+                        type="button"
+                        className={`chip shrink-0 cursor-pointer ${t.splitOpen ? "text-warning" : "text-income"}`}
+                        title="Gasto dividido com outras pessoas"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openSplit({ id: t.id, description: t.description, amount: t.amount });
+                        }}
+                      >
+                        ÷ {t.splitCount - t.splitOpen}/{t.splitCount} {t.splitCount - t.splitOpen === 1 ? "pagou" : "pagaram"}
+                      </button>
+                    )}
                     {!t.paid && <PayButton id={t.id} label={t.type === "income" ? "Receber" : "Pagar"} />}
                     <span
                       className={`shrink-0 text-sm font-semibold tabular-nums ${

@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { accounts, apiKeys, budgets, categories, goals, recurrences, rules, transactions, users } from "@/db/schema";
+import { accounts, apiKeys, budgets, categories, goals, recurrences, rules, splits, transactions, users } from "@/db/schema";
 import { addMonthsToMonth, monthEnd, monthOf, monthStart, todayISO } from "./dates";
 import { occurrencesBetween } from "./recurrence";
 import { invoiceMonthFor } from "./cards";
@@ -152,6 +152,9 @@ export async function listTransactions(householdId: string, f: TxFilters = {}) {
       toAccountName: toAccount.name,
       categoryName: categories.name,
       categoryColor: categories.color,
+      // Divisão com outras pessoas: quantas partes e quantas ainda não foram pagas.
+      splitCount: sql<number>`(select count(*)::int from splits s where s.transaction_id = "transactions"."id")`,
+      splitOpen: sql<number>`(select count(*)::int from splits s where s.transaction_id = "transactions"."id" and not s.paid)`,
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
@@ -323,4 +326,24 @@ export async function getApiKeys(householdId: string) {
     .from(apiKeys)
     .where(eq(apiKeys.householdId, householdId))
     .orderBy(asc(apiKeys.createdAt));
+}
+
+/** Partes de gastos divididos, com os dados do lançamento de origem. */
+export async function getSplits(householdId: string) {
+  return db
+    .select({
+      id: splits.id,
+      person: splits.person,
+      amount: splits.amount,
+      paid: splits.paid,
+      paidAt: splits.paidAt,
+      transactionId: transactions.id,
+      description: transactions.description,
+      date: transactions.date,
+      total: transactions.amount,
+    })
+    .from(splits)
+    .innerJoin(transactions, eq(transactions.id, splits.transactionId))
+    .where(eq(splits.householdId, householdId))
+    .orderBy(asc(splits.person), desc(transactions.date));
 }

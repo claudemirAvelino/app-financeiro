@@ -35,7 +35,7 @@ const TYPES: { value: TxType; label: string }[] = [
 ];
 
 export function TransactionDialog({ initial, onClose }: { initial: TxInitial; onClose: () => void }) {
-  const { accounts, categories, today } = useAppData();
+  const { accounts, categories, today, openSplit } = useAppData();
   const editing = Boolean(initial.id);
   const usable = accounts.filter((a) => !a.archived || a.id === initial.accountId || a.id === initial.toAccountId);
   const [type, setType] = useState<TxType>(initial.type ?? "expense");
@@ -233,6 +233,15 @@ export function TransactionDialog({ initial, onClose }: { initial: TxInitial; on
               <button type="button" className="btn text-expense" disabled={deleting} onClick={() => remove("one")}>
                 Excluir
               </button>
+              {initial.type === "expense" && initial.amount ? (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => openSplit({ id: initial.id!, description: initial.description ?? "Gasto", amount: initial.amount! })}
+                >
+                  Dividir
+                </button>
+              ) : null}
               {initial.installment && (
                 <button type="button" className="btn text-expense" disabled={deleting} onClick={() => remove("following")}>
                   Excluir esta e as próximas

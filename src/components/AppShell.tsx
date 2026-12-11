@@ -10,6 +10,7 @@ const NAV = [
   { href: "/lancamentos", label: "Lançamentos", icon: "M4 6h16M4 12h16M4 18h10" },
   { href: "/contas-do-mes", label: "Contas do mês", icon: "M9 11l3 3 8-8M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h11" },
   { href: "/contas", label: "Contas e cartões", icon: "M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18" },
+  { href: "/dividir", label: "Gastos divididos", icon: "M12 5v0M5 12h14M12 19v0M17 7l2-2M5 19l2-2" },
   { href: "/orcamento", label: "Orçamento", icon: "M12 3v9l6.5 6.5M21 12a9 9 0 1 1-9-9" },
   { href: "/metas", label: "Metas", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-5a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" },
   { href: "/importar", label: "Importar extrato", icon: "M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" },
