@@ -106,6 +106,8 @@ export type TxFilters = {
   invoice?: { accountId: string; month: string };
   billsOnly?: boolean;
   limit?: number;
+  offset?: number;
+  installmentsOnly?: boolean;
 };
 
 const toAccount = alias(accounts, "to_account");
@@ -121,6 +123,7 @@ export async function listTransactions(householdId: string, f: TxFilters = {}) {
   if (f.type) conds.push(eq(transactions.type, f.type));
   if (f.status) conds.push(eq(transactions.paid, f.status === "paid"));
   if (f.q) conds.push(ilike(transactions.description, `%${f.q.replace(/[%_\\]/g, "\\$&")}%`));
+  if (f.installmentsOnly) conds.push(sql`${transactions.installmentGroup} is not null`);
   if (f.billsOnly) conds.push(eq(transactions.bill, true));
   if (f.invoice) {
     conds.push(eq(transactions.invoiceMonth, f.invoice.month));
@@ -161,14 +164,19 @@ export async function listTransactions(householdId: string, f: TxFilters = {}) {
     .leftJoin(toAccount, eq(toAccount.id, transactions.toAccountId))
     .leftJoin(categories, eq(categories.id, transactions.categoryId))
     .where(and(...conds))
-    .orderBy(desc(transactions.date), desc(transactions.createdAt))
-    .limit(f.limit ?? 1000);
+    .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id))
+    .limit(f.limit ?? 1000)
+    .offset(f.offset ?? 0);
 }
 
 export type TxRow = Awaited<ReturnType<typeof listTransactions>>[number];
 
 /** Totais de receita e despesa (pagos e pendentes) de um mês. */
 export async function monthTotals(householdId: string, month: string) {
+  return periodTotals(householdId, monthStart(month), monthEnd(month));
+}
+
+export async function periodTotals(householdId: string, from: string, to: string) {
   const rows = await db
     .select({
       type: transactions.type,
@@ -180,8 +188,8 @@ export async function monthTotals(householdId: string, month: string) {
       and(
         eq(transactions.householdId, householdId),
         ne(transactions.type, "transfer"),
-        gte(transactions.date, monthStart(month)),
-        lte(transactions.date, monthEnd(month)),
+        gte(transactions.date, from),
+        lte(transactions.date, to),
       ),
     )
     .groupBy(transactions.type, transactions.paid);
@@ -200,6 +208,10 @@ export async function monthTotals(householdId: string, month: string) {
 }
 
 export async function expensesByCategory(householdId: string, month: string) {
+  return periodExpensesByCategory(householdId, monthStart(month), monthEnd(month));
+}
+
+export async function periodExpensesByCategory(householdId: string, from: string, to: string) {
   const rows = await db
     .select({
       categoryId: transactions.categoryId,
@@ -213,8 +225,8 @@ export async function expensesByCategory(householdId: string, month: string) {
       and(
         eq(transactions.householdId, householdId),
         eq(transactions.type, "expense"),
-        gte(transactions.date, monthStart(month)),
-        lte(transactions.date, monthEnd(month)),
+        gte(transactions.date, from),
+        lte(transactions.date, to),
       ),
     )
     .groupBy(transactions.categoryId, categories.name, categories.color);

@@ -2,41 +2,101 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { apiKeys, mcpGrants } from "@/db/schema";
 import { getUser } from "@/lib/auth";
-import { clientId, redirectUri, resource, scope, hash, random, json, noStore } from "@/lib/mcpAuth";
+import { isUUID } from "@/lib/guards";
+import { clientId, origin, redirectUri, resource, scope, hash, random, json, noStore, oauthForm } from "@/lib/mcpAuth";
 
-function valid(p: URLSearchParams) {
-  return !!redirectUri() && p.get("client_id") === clientId && p.get("redirect_uri") === redirectUri() &&
+const fields = [
+  "client_id", "redirect_uri", "response_type", "code_challenge_method",
+  "code_challenge", "scope", "resource", "state",
+];
+const htmlHeaders = {
+  ...noStore,
+  "Content-Type": "text/html; charset=utf-8",
+  "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "Referrer-Policy": "no-referrer",
+};
+
+function valid(p: URLSearchParams, callback: string) {
+  return fields.every(field => p.getAll(field).length <= 1) &&
+    p.get("client_id") === clientId && p.get("redirect_uri") === callback &&
     p.get("response_type") === "code" && p.get("code_challenge_method") === "S256" &&
     /^[A-Za-z0-9_-]{43}$/.test(p.get("code_challenge") ?? "") &&
     (p.get("scope") ?? scope) === scope && (p.get("resource") ?? resource) === resource &&
     !!p.get("state") && (p.get("state")?.length ?? 0) <= 2048;
 }
-function escape(s: string) { return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!)); }
-export async function GET(request: Request) {
-  const p = new URL(request.url).searchParams;
-  if (!valid(p)) return json({error:"invalid_request"},400);
-  const user = await getUser();
-  if (!user) return new Response("Entre no Meu Financeiro em outra aba e reinicie a conexão.",{status:401,headers:noStore});
-  const keys = await db.select({id:apiKeys.id,name:apiKeys.name}).from(apiKeys).where(and(eq(apiKeys.householdId,user.householdId),eq(apiKeys.userId,user.id)));
-  const fields = [...p.entries()].map(([k,v])=>'<input type="hidden" name="'+escape(k)+'" value="'+escape(v)+'">').join("");
-  const options = keys.map(k=>'<option value="'+escape(k.id)+'">'+escape(k.name)+'</option>').join("");
-  const html = '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Autorizar ChatGPT</title><body><main><h1>Conectar Meu Financeiro ao ChatGPT</h1><p>Autoriza leitura de saldos, receitas, despesas e faturas da sua família. Nenhum lançamento poderá ser alterado por esta conexão.</p><form method="post">'+fields+'<label>Chave existente <select required name="key_id">'+options+'</select></label><p><button type="submit">Autorizar leitura</button></p></form><p>Para revogar, exclua a chave selecionada nas configurações do app.</p></main></body></html>';
-  return new Response(html,{headers:{...noStore,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'","Referrer-Policy":"no-referrer"}});
+
+function escape(s: string) {
+  return s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 }
-export async function POST(request: Request) {
-  if (request.headers.get("origin") !== new URL(request.url).origin) return json({error:"invalid_request"},403);
-  const form = await request.formData();
-  const p = new URLSearchParams();
-  for(const [k,v] of form) if(typeof v==="string") p.append(k,v);
-  if(!valid(p)) return json({error:"invalid_request"},400);
+
+function redirect(destination: string) {
+  return new Response(null, { status: 303, headers: { ...noStore, Location: destination, "Referrer-Policy": "no-referrer" } });
+}
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const p = url.searchParams;
+  const callback = redirectUri();
+  if (!callback) return json({ error: "temporarily_unavailable" }, 503);
+  if (!valid(p, callback)) return json({ error: "invalid_request" }, 400);
   const user = await getUser();
-  if(!user) return json({error:"login_required"},401);
-  const key = p.get("key_id") ?? "";
-  if(!/^[0-9a-f-]{36}$/i.test(key)) return json({error:"invalid_request"},400);
-  const [row] = await db.select({id:apiKeys.id}).from(apiKeys).where(and(eq(apiKeys.id,key),eq(apiKeys.householdId,user.householdId),eq(apiKeys.userId,user.id)));
-  if(!row) return json({error:"access_denied"},403);
-  const code=random();
-  await db.insert(mcpGrants).values({codeHash:hash(code),apiKeyId:row.id,challenge:p.get("code_challenge")!,scope,resource,codeExpiresAt:new Date(Date.now()+300000)});
-  const dest=new URL(redirectUri());dest.searchParams.set("code",code);dest.searchParams.set("state",p.get("state")!);
-  return new Response(null,{status:303,headers:{...noStore,Location:dest.toString()}});
+  if (!user) {
+    const login = new URL("/login", url.origin);
+    login.searchParams.set("oauthReturn", url.pathname + url.search);
+    return redirect(login.pathname + login.search);
+  }
+
+  const keys = await db.select({ id: apiKeys.id, name: apiKeys.name }).from(apiKeys)
+    .where(and(eq(apiKeys.householdId, user.householdId), eq(apiKeys.userId, user.id)));
+  const hidden = fields.filter(field => p.has(field)).map(field =>
+    `<input type="hidden" name="${field}" value="${escape(p.get(field)!)}">`).join("");
+  const options = keys.map(key => `<option value="${escape(key.id)}">${escape(key.name)}</option>`).join("");
+  const choices = keys.length
+    ? `<label>Chave dedicada <select required name="key_id"><option value="">Selecione uma chave</option>${options}</select></label>
+       <p><button type="submit" name="decision" value="allow">Autorizar leitura</button></p>`
+    : `<p>Crie uma chave dedicada em <a href="/ajustes" target="_blank" rel="noopener noreferrer">Ajustes → Acesso para assistente</a> e recarregue esta página.</p>`;
+
+  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <title>Autorizar ChatGPT</title><body><main><h1>Conectar Meu Financeiro ao ChatGPT</h1>
+    <p>Família: ${escape(user.householdName)}</p>
+    <p>Autoriza a leitura de dados financeiros da família. O ChatGPT poderá receber saldos, lançamentos, categorias, faturas, orçamentos e metas.</p>
+    <p>Use uma chave dedicada a esta conexão. O valor da chave não será enviado ao ChatGPT.</p>
+    <form method="post">${hidden}${choices}<button type="submit" formnovalidate name="decision" value="deny">Recusar</button></form>
+    <p>Revogue a conexão excluindo a chave dedicada em Ajustes.</p></main></body></html>`, { headers: htmlHeaders });
+}
+
+export async function POST(request: Request) {
+  if (request.headers.get("origin") !== origin) {
+    return json({ error: "invalid_request" }, 403);
+  }
+  const p = await oauthForm(request);
+  const callback = redirectUri();
+  if (!callback) return json({ error: "temporarily_unavailable" }, 503);
+  if (!p || !valid(p, callback)) return json({ error: "invalid_request" }, 400);
+  const user = await getUser();
+  if (!user) return json({ error: "login_required" }, 401);
+
+  const dest = new URL(callback);
+  dest.searchParams.set("state", p.get("state")!);
+  if (p.get("decision") === "deny") {
+    dest.searchParams.set("error", "access_denied");
+    return redirect(dest.href);
+  }
+  const key = p.get("key_id");
+  if (p.get("decision") !== "allow" || !isUUID(key)) return json({ error: "invalid_request" }, 400);
+  const [row] = await db.select({ id: apiKeys.id }).from(apiKeys)
+    .where(and(eq(apiKeys.id, key), eq(apiKeys.householdId, user.householdId), eq(apiKeys.userId, user.id)));
+  if (!row) return json({ error: "access_denied" }, 403);
+
+  const code = random();
+  try {
+    await db.insert(mcpGrants).values({
+      codeHash: hash(code), apiKeyId: row.id, challenge: p.get("code_challenge")!,
+      scope, resource, codeExpiresAt: new Date(Date.now() + 300_000),
+    });
+  } catch {
+    return json({ error: "temporarily_unavailable" }, 503);
+  }
+  dest.searchParams.set("code", code);
+  return redirect(dest.href);
 }

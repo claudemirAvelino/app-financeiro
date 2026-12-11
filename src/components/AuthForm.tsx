@@ -4,10 +4,15 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { login, signup } from "@/actions/auth";
 
-export function AuthForm({ mode, inviteOnly }: { mode: "login" | "signup"; inviteOnly?: boolean }) {
+export function AuthForm({ mode, inviteOnly, oauthReturn }: {
+  mode: "login" | "signup";
+  inviteOnly?: boolean;
+  oauthReturn?: string;
+}) {
   const [state, action, pending] = useActionState(mode === "login" ? login : signup, undefined);
   return (
     <form action={action} className="space-y-3">
+      {mode === "login" && oauthReturn && <input type="hidden" name="oauthReturn" value={oauthReturn} />}
       {mode === "signup" && (
         <div>
           <label className="label" htmlFor="name">Seu nome</label>

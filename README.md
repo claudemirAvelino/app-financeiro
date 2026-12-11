@@ -73,3 +73,61 @@ O código fica em `src/lib/pluggy/` (cliente da API, conversões e sincronizaç�
 Webhook: registre `https://<seu-domínio>/api/pluggy/webhook` no painel do Pluggy (evento `all`). O aviso só dispara
 uma sincronização daquele item; os dados vêm sempre da API. Com `PLUGGY_WEBHOOK_SECRET` definido, a assinatura
 `X-Pluggy-Signature` passa a ser exigida e o evento `transactions/deleted` remove os lançamentos correspondentes.
+
+## Meu Financeiro no ChatGPT via MCP
+
+O servidor usa o SDK TypeScript oficial do MCP em Streamable HTTP sem sessão, com OAuth e PKCE S256.
+As ferramentas são de leitura e usam o escopo `finance:read`. A família é identificada pela concessão
+OAuth. Nenhuma operação recebe um identificador de família do assistente.
+
+| Campo no ChatGPT | Valor |
+| --- | --- |
+| Nome | Meu Financeiro |
+| URL do servidor MCP | `https://app-financeiro-pink.vercel.app/api/mcp` |
+| Autenticação | OAuth |
+| Client ID personalizado | `meu-financeiro-chatgpt` |
+| Client Secret | Vazio para cliente público. Se a tela exigir segredo, use o mesmo valor de `MCP_CHATGPT_CLIENT_SECRET` na Vercel. |
+| Escopos, se solicitados | `finance:read` |
+| Callback padrão | `https://chatgpt.com/connector_platform_oauth_redirect` |
+
+A descoberta é automática. Se a tela mostrar outra URL de callback, configure a URL exata em
+`MCP_CHATGPT_REDIRECT_URI` na Vercel e publique novamente. Para usar um segredo de cliente,
+gere um valor aleatório e salve-o em `MCP_CHATGPT_CLIENT_SECRET` na Vercel e no campo seguro do ChatGPT.
+O segredo de cliente é uma credencial OAuth distinta da chave `fin_…` gerada no app.
+O servidor usa um cliente pré-registrado e aceita tanto cliente público com PKCE quanto cliente confidencial.
+
+Antes de conectar, crie uma chave dedicada em **Ajustes → Acesso para assistente**. No consentimento,
+entre com sua conta do Meu Financeiro e selecione essa chave pelo nome.
+O valor da chave fica no app. Para revogar esta conexão sem interromper outros clientes,
+exclua a chave dedicada. Isso invalida as concessões OAuth ligadas a ela.
+
+As ferramentas disponíveis consultam contas e cartões, saldos, categorias, recorrências, orçamentos,
+metas, parcelas, receitas e despesas. Para somas completas use `finance_period` ou `finance_month`.
+O consolidado usa a data do lançamento e informa separadamente valores marcados como pagos e pendências.
+Consulte `nextOffset` para paginar os detalhes retornados por `finance_transactions`.
+
+### Evolução de escrita
+
+Adicionar `finance:write` como escopo separado e opcional, com novo consentimento e verificação
+por ferramenta. Criar e editar devem reaproveitar a validação e as regras de domínio da interface.
+A prévia deve ficar vinculada à família, ao usuário, à concessão e ao conteúdo da alteração, com
+expiração curta. A efetivação deve exigir confirmação explícita e consumir a prévia uma única vez
+em uma transação, com referência idempotente e registro de auditoria. As ferramentas de escrita
+devem ser habilitadas somente depois de verificar confirmação no cliente e no servidor.
+A API v1 mantém suas chaves e permissões existentes.
+
+### Teste integrado de OAuth e MCP
+
+Aplique as migrações a um PostgreSQL local descartável chamado `financeiro_test*`.
+Inicie o app local com as variáveis de teste e use as mesmas no runner:
+
+```bash
+export MCP_ORIGIN=http://127.0.0.1:3004
+export MCP_CHATGPT_REDIRECT_URI=https://client.example.test/callback
+npm run db:migrate
+npm run dev -- --hostname 127.0.0.1 --port 3004
+# Em outro terminal, com as mesmas variáveis:
+npx --no-install tsx --test tests/mcp.integration.ts
+```
+
+Para testar o modo confidencial, defina o mesmo segredo fictício em ambos os terminais.
