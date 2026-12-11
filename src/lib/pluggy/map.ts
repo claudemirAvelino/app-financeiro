@@ -97,6 +97,11 @@ export function mapTransaction(
     // fechamento fica para o que ainda não foi faturado.
     const billed = bills.find((b) => b.id === t.creditCardMetadata?.billId)?.month;
     invoiceMonth = cardPayment ? (billForPayment(date, bills) ?? addMonthsToMonth(open, -1)) : (billed ?? open);
+    if (pending && !cardPayment && bills.length) {
+      // Pendente não pode estar numa fatura que o banco já fechou: vai no mínimo para a seguinte.
+      const next = addMonthsToMonth(bills.map((b) => b.month).sort().at(-1)!, 1);
+      if (invoiceMonth < next) invoiceMonth = next;
+    }
   }
   return {
     importHash: `${cardPayment ? PAYMENT_HASH_PREFIX : pending ? PENDING_HASH_PREFIX : "pluggy:"}${t.id}`,

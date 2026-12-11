@@ -180,6 +180,9 @@ test("pluggy: fatura informada pelo banco vale mais que o cálculo", () => {
   assert.equal(naFatura.invoiceMonth, "2026-12");
   const semFatura = mapTransaction(ptx({ date: "2026-12-10T15:00:00.000Z" }), card, bills)!;
   assert.equal(semFatura.invoiceMonth, "2027-01");
+  // Compra pendente feita antes do fechamento calculado, mas fora da fatura já fechada: vai para a próxima.
+  const sobra = mapTransaction(ptx({ status: "PENDING", date: "2026-11-20T15:00:00.000Z" }), card, bills)!;
+  assert.equal(sobra.invoiceMonth, "2027-01");
   assert.equal(billForPayment("2026-11-05", bills), "2026-11");
   assert.equal(billForPayment("2026-12-12", bills), "2026-12");
   assert.equal(billForPayment("2026-08-01", bills), null);
