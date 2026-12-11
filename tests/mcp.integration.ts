@@ -92,7 +92,14 @@ test("MCP protege leitura, escrita com aprovação, isolamento, rotação e revo
     assert.match(await consent.text(), /Autorizar leitura/);
     const offsite = new URL(authorize);
     offsite.searchParams.set("redirect_uri", "https://wrong.example.test/callback");
-    assert.equal((await fetch(offsite, { headers: { cookie }, redirect: "manual" })).status, 400);
+    const wrongCallback = await fetch(offsite, { headers: { cookie }, redirect: "manual" });
+    assert.equal(wrongCallback.status, 400);
+    assert.deepEqual(await wrongCallback.json(), { error: "invalid_request", stage: "authorize", parameter: "redirect_uri" });
+    const unknownScope = new URL(authorize);
+    unknownScope.searchParams.set("scope", "finance:read finance:delete");
+    const invalidScope = await fetch(unknownScope);
+    assert.equal(invalidScope.status, 400);
+    assert.deepEqual(await invalidScope.json(), { error: "invalid_request", stage: "authorize", parameter: "scope" });
 
     const form = new URLSearchParams(params);
     form.set("decision", "allow");
@@ -150,7 +157,7 @@ test("MCP protege leitura, escrita com aprovação, isolamento, rotação e revo
     // Um grant de leitura não pode adquirir escrita por refresh.
     assert.equal((await tokenPost({ ...refresh, refresh_token: rotated.refresh_token, scope: "finance:read finance:write" })).status, 400);
     const writeForm = new URLSearchParams(form);
-    writeForm.set("scope", "finance:read finance:write");
+    writeForm.set("scope", "finance:read, finance:write");
     writeForm.set("redirect_uri", writeCallback);
     const writeConsent = await authorizePost(writeForm);
     assert.equal(writeConsent.status, 303);

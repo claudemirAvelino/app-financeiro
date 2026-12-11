@@ -12,8 +12,10 @@ export const writeGrantScope = `${scope} ${writeScope}`;
 const grantScopes = [scope, writeGrantScope];
 
 export function requestedScope(value: string | null) {
-  if (value === null || value === scope) return scope;
-  return value.split(" ").sort().join(" ") === writeGrantScope ? writeGrantScope : null;
+  if (value === null) return scope;
+  const normalized = value.trim().split(/[ ,\t\r\n]+/).sort().join(" ");
+  if (normalized === scope) return scope;
+  return normalized === writeGrantScope ? writeGrantScope : null;
 }
 
 export const clientId = process.env.MCP_CHATGPT_CLIENT_ID || "meu-financeiro-chatgpt";

@@ -16,13 +16,26 @@ const htmlHeaders = {
   "Referrer-Policy": "same-origin",
 };
 
-function valid(p: URLSearchParams, callback: string) {
-  return fields.every(field => p.getAll(field).length <= 1) &&
-    p.get("client_id") === clientId && p.get("redirect_uri") === callback &&
-    p.get("response_type") === "code" && p.get("code_challenge_method") === "S256" &&
-    /^[A-Za-z0-9_-]{43}$/.test(p.get("code_challenge") ?? "") &&
-    requestedScope(p.get("scope")) !== null && (p.get("resource") ?? resource) === resource &&
-    !!p.get("state") && (p.get("state")?.length ?? 0) <= 2048;
+function validate(p: URLSearchParams): { problem: string } | { callback: string; challenge: string; scope: string; state: string } {
+  const duplicated = fields.find(field => p.getAll(field).length > 1);
+  if (duplicated) return { problem: duplicated };
+  if (p.get("client_id") !== clientId) return { problem: "client_id" };
+  const callback = redirectUri(p.get("redirect_uri"));
+  if (!callback) return { problem: "redirect_uri" };
+  if (p.get("response_type") !== "code") return { problem: "response_type" };
+  if (p.get("code_challenge_method") !== "S256") return { problem: "code_challenge_method" };
+  const challenge = p.get("code_challenge");
+  if (!challenge || !/^[A-Za-z0-9_-]{43}$/.test(challenge)) return { problem: "code_challenge" };
+  const scope = requestedScope(p.get("scope"));
+  if (!scope) return { problem: "scope" };
+  if ((p.get("resource") ?? resource) !== resource) return { problem: "resource" };
+  const state = p.get("state");
+  if (!state || state.length > 2048) return { problem: "state" };
+  return { callback, challenge, scope, state };
+}
+
+function invalidRequest(stage: "authorize" | "consent", parameter: string, status = 400) {
+  return json({ error: "invalid_request", stage, parameter }, status);
 }
 
 function escape(s: string) {
@@ -36,8 +49,9 @@ function redirect(destination: string) {
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const p = url.searchParams;
-  const callback = redirectUri(p.get("redirect_uri"));
-  if (!callback || !valid(p, callback)) return json({ error: "invalid_request" }, 400);
+  const data = validate(p);
+  if ("problem" in data) return invalidRequest("authorize", data.problem);
+  const { callback } = data;
   const user = await getUser();
   if (!user) {
     const login = new URL("/login", url.origin);
@@ -45,7 +59,7 @@ export async function GET(request: Request) {
     return redirect(login.pathname + login.search);
   }
 
-  const allowsWrite = requestedScope(p.get("scope")) === writeGrantScope;
+  const allowsWrite = data.scope === writeGrantScope;
   const keys = await db.select({ id: apiKeys.id, name: apiKeys.name }).from(apiKeys)
     .where(and(eq(apiKeys.householdId, user.householdId), eq(apiKeys.userId, user.id)));
   const hidden = fields.filter(field => p.has(field)).map(field =>
@@ -74,22 +88,25 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   if (request.headers.get("origin") !== origin) {
-    return json({ error: "invalid_request" }, 403);
+    return invalidRequest("consent", "origin", 403);
   }
   const p = await oauthForm(request);
-  const callback = redirectUri(p?.get("redirect_uri") ?? null);
-  if (!p || !callback || !valid(p, callback)) return json({ error: "invalid_request" }, 400);
+  if (!p) return invalidRequest("consent", "form");
+  const data = validate(p);
+  if ("problem" in data) return invalidRequest("consent", data.problem);
+  const { callback, scope, challenge, state } = data;
   const user = await getUser();
   if (!user) return json({ error: "login_required" }, 401);
 
   const dest = new URL(callback);
-  dest.searchParams.set("state", p.get("state")!);
+  dest.searchParams.set("state", state);
   if (p.get("decision") === "deny") {
     dest.searchParams.set("error", "access_denied");
     return redirect(dest.href);
   }
   const key = p.get("key_id");
-  if (p.get("decision") !== "allow" || !isUUID(key)) return json({ error: "invalid_request" }, 400);
+  if (p.get("decision") !== "allow") return invalidRequest("consent", "decision");
+  if (!isUUID(key)) return invalidRequest("consent", "key_id");
   const [row] = await db.select({ id: apiKeys.id }).from(apiKeys)
     .where(and(eq(apiKeys.id, key), eq(apiKeys.householdId, user.householdId), eq(apiKeys.userId, user.id)));
   if (!row) return json({ error: "access_denied" }, 403);
@@ -97,8 +114,8 @@ export async function POST(request: Request) {
   const code = random();
   try {
     await db.insert(mcpGrants).values({
-      codeHash: authorizationCodeHash(code, callback), apiKeyId: row.id, challenge: p.get("code_challenge")!,
-      scope: requestedScope(p.get("scope"))!, resource, codeExpiresAt: new Date(Date.now() + 300_000),
+      codeHash: authorizationCodeHash(code, callback), apiKeyId: row.id, challenge,
+      scope, resource, codeExpiresAt: new Date(Date.now() + 300_000),
     });
   } catch {
     return json({ error: "temporarily_unavailable" }, 503);
