@@ -46,7 +46,9 @@ export async function finishBankConnection(itemId: string): Promise<BankSyncResu
   if (typeof itemId !== "string" || !/^[0-9a-f-]{36}$/i.test(itemId)) return { error: "Conexão inválida." };
   try {
     const item = await fetchItem(itemId);
-    if (item.clientUserId !== user.householdId) return { error: "Esta conexão não pertence à sua família." };
+    // Conexões criadas fora do app (painel do Pluggy) vêm sem dono e podem ser adotadas;
+    // as de outra família, nunca.
+    if (item.clientUserId && item.clientUserId !== user.householdId) return { error: "Esta conexão não pertence à sua família." };
     const [conn] = await db
       .insert(bankConnections)
       .values({ householdId: user.householdId, itemId, connectorName: item.connector?.name ?? "Banco", status: item.status })

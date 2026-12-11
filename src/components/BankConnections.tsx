@@ -137,7 +137,21 @@ export function BankConnections({ connections, configured }: { connections: Bank
             setWidget(null);
             run("finish", async () => report(await finishBankConnection(item.id)));
           }}
-          onError={(e) => setMessage({ text: e.message || "A conexão com o banco não foi concluída.", error: true })}
+          onError={(e) => {
+            // Banco já conectado antes (por exemplo, numa tentativa que não terminou): aproveita a conexão existente.
+            const existing = e.data?.item?.id;
+            if (existing) {
+              setWidget(null);
+              run("finish", async () => report(await finishBankConnection(existing)));
+            } else if (String(e.code ?? e.message).includes("ITEM_USER_ALREADY_EXISTS")) {
+              setMessage({
+                text: "Este banco já tem uma conexão no Pluggy feita fora do app. Apague-a no painel do Pluggy e conecte de novo por aqui.",
+                error: true,
+              });
+            } else {
+              setMessage({ text: e.message || "A conexão com o banco não foi concluída.", error: true });
+            }
+          }}
           onClose={() => setWidget(null)}
           onLoadError={() => {
             setWidget(null);
