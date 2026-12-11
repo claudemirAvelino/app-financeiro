@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { addRule, deleteCategory, deleteRule, renameHousehold, saveCategory } from "@/actions/manage";
+import { addRule, createApiKey, deleteApiKey, deleteCategory, deleteRule, renameHousehold, saveCategory } from "@/actions/manage";
 import { CATEGORY_COLORS } from "@/lib/defaults";
 import type { CategoryKind } from "@/db/schema";
 import { useAppData, type CategoryOption } from "./AppData";
@@ -133,6 +133,82 @@ export function RuleManager({ rules }: { rules: { id: string; pattern: string; c
         </select>
         <button type="submit" className="btn" disabled={pending}>Adicionar regra</button>
       </form>
+      {error && <p role="alert" className="mt-2 text-sm text-expense">{error}</p>}
+    </div>
+  );
+}
+
+export function ApiKeyManager({ keys }: { keys: { id: string; name: string; lastUsed: string | null }[] }) {
+  const [created, setCreated] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [pending, start] = useTransition();
+  return (
+    <div>
+      {keys.length > 0 && (
+        <ul className="mb-3 divide-y divide-border rounded-xl border border-border">
+          {keys.map((k) => (
+            <li key={k.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <span className="min-w-0 flex-1 truncate">
+                {k.name} <span className="text-xs text-muted">· {k.lastUsed ? `usada em ${k.lastUsed}` : "nunca usada"}</span>
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm text-expense"
+                onClick={() => {
+                  if (window.confirm(`Revogar a chave "${k.name}"? Quem a usa perde o acesso na hora.`)) start(() => deleteApiKey(k.id));
+                }}
+              >
+                Revogar
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {created ? (
+        <div className="rounded-xl bg-primary-soft p-3">
+          <p className="mb-2 text-sm font-medium">Copie a chave agora — ela não será mostrada de novo.</p>
+          <p className="mb-2 select-all break-all rounded-lg bg-surface p-2 font-mono text-xs">{created}</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(created);
+                  setCopied(true);
+                } catch {
+                  window.prompt("Copie:", created);
+                }
+              }}
+            >
+              {copied ? "Copiada ✓" : "Copiar chave"}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => { setCreated(null); setCopied(false); }}>Já guardei</button>
+          </div>
+        </div>
+      ) : (
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const name = String(new FormData(form).get("name") ?? "");
+            setError(null);
+            start(async () => {
+              const result = await createApiKey(name);
+              if ("error" in result) setError(result.error);
+              else {
+                setCreated(result.key);
+                form.reset();
+              }
+            });
+          }}
+        >
+          <input name="name" className="input min-w-0 flex-1" placeholder="Nome da chave (ex.: Claude)" aria-label="Nome da chave" maxLength={60} required />
+          <button type="submit" className="btn" disabled={pending}>Gerar chave</button>
+        </form>
+      )}
       {error && <p role="alert" className="mt-2 text-sm text-expense">{error}</p>}
     </div>
   );

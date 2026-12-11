@@ -8,6 +8,13 @@
       "when": 1796961622683,
       "tag": "0000_brown_talkback",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796963920339,
+      "tag": "0001_purple_baron_strucker",
+      "breakpoints": true
     }
   ]
 }

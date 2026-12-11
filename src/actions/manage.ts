@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, budgets, categories, goals, households, rules, type AccountType } from "@/db/schema";
+import { randomBytes } from "node:crypto";
+import { accounts, apiKeys, budgets, categories, goals, households, rules, type AccountType } from "@/db/schema";
+import { hashApiKey } from "@/lib/apiAuth";
 import { requireUser } from "@/lib/auth";
 import { isUUID, ownedCategory } from "@/lib/guards";
 import { parseMoney } from "@/lib/money";
@@ -214,4 +216,26 @@ export async function renameHousehold(_: FormState, fd: FormData): Promise<FormS
   await db.update(households).set({ name }).where(eq(households.id, user.householdId));
   revalidatePath("/", "layout");
   return { ok: true };
+}
+
+// ---------- Chaves de acesso (API) ----------
+
+/** Cria uma chave; o valor só é devolvido aqui, uma única vez. */
+export async function createApiKey(name: string): Promise<{ error: string } | { key: string }> {
+  const user = await requireUser();
+  const label = name.trim().slice(0, 60);
+  if (!label) return { error: "Dê um nome para a chave." };
+  const key = `fin_${randomBytes(32).toString("base64url")}`;
+  await db.insert(apiKeys).values({
+    householdId: user.householdId, userId: user.id, name: label, keyHash: hashApiKey(key),
+  });
+  revalidatePath("/ajustes");
+  return { key };
+}
+
+export async function deleteApiKey(id: string): Promise<void> {
+  const user = await requireUser();
+  if (!isUUID(id)) return;
+  await db.delete(apiKeys).where(and(eq(apiKeys.id, id), eq(apiKeys.householdId, user.householdId)));
+  revalidatePath("/ajustes");
 }

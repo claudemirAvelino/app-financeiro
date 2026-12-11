@@ -1,16 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { randomUUID } from "node:crypto";
 import { and, eq, gte, or } from "drizzle-orm";
 import { db } from "@/db";
-import { recurrences, transactions, type Frequency, type TxType } from "@/db/schema";
+import { recurrences, transactions, type TxType } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { isUUID, ownedAccount, ownedCategory } from "@/lib/guards";
-import { parseMoney, splitInstallments } from "@/lib/money";
-import { addDays, addMonths, addMonthsToMonth, isISODate, isMonth, todayISO } from "@/lib/dates";
+import { parseMoney } from "@/lib/money";
+import { addDays, isISODate, isMonth, todayISO } from "@/lib/dates";
 import { invoiceMonthFor } from "@/lib/cards";
-import { materializeRecurrences } from "@/lib/queries";
+import { insertNewTransaction } from "@/lib/createTx";
 import type { FormState } from "./auth";
 
 function str(fd: FormData, key: string): string {
@@ -85,49 +84,13 @@ export async function saveTransaction(_: FormState, fd: FormData): Promise<FormS
       })
       .where(eq(transactions.id, id));
   } else {
-    const installments = Math.floor(Number(str(fd, "installments") || "1"));
-    const repeat = str(fd, "repeat");
-    const base = {
-      householdId: hid, accountId: account.id, toAccountId, categoryId, type,
-      description, notes, paymentInfo, createdBy: user.id,
-    };
-    if (type === "expense" && installments > 1) {
-      if (installments > 72) return { error: "Máximo de 72 parcelas." };
-      const group = randomUUID();
-      const parts = splitInstallments(amount, installments);
-      await db.insert(transactions).values(
-        parts.map((value, i) => ({
-          ...base,
-          amount: value,
-          date: addMonths(date, i),
-          paid: isCard ? true : i === 0 ? paid : false,
-          bill: !isCard,
-          invoiceMonth: invoiceMonth ? addMonthsToMonth(invoiceMonth, i) : null,
-          installmentGroup: group,
-          installmentNumber: i + 1,
-          installmentTotal: installments,
-        })),
-      );
-    } else if (type !== "transfer" && ["weekly", "monthly", "yearly"].includes(repeat)) {
-      await db.transaction(async (tx) => {
-        const [rec] = await tx
-          .insert(recurrences)
-          .values({
-            householdId: hid, accountId: account.id, categoryId, type: type as "income" | "expense",
-            amount, description, paymentInfo, frequency: repeat as Frequency, startDate: date, generatedUntil: date,
-          })
-          .returning({ id: recurrences.id });
-        await tx.insert(transactions).values({
-          ...base, amount, date, paid, bill: !isCard, invoiceMonth, recurrenceId: rec.id,
-        });
-      });
-      await materializeRecurrences(hid);
-    } else {
-      await db.insert(transactions).values({
-        ...base, amount, date, paid, invoiceMonth,
-        bill: !isCard && type !== "transfer" && !paid,
-      });
-    }
+    const error = await insertNewTransaction({
+      householdId: hid, userId: user.id, account, type, amount, date, description, toAccountId, categoryId,
+      invoiceMonth, paid, notes, paymentInfo,
+      installments: Math.floor(Number(str(fd, "installments") || "1")) || 1,
+      repeat: str(fd, "repeat"),
+    });
+    if (error) return { error };
   }
   revalidatePath("/", "layout");
   return { ok: true };

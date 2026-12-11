@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { accounts, budgets, categories, goals, recurrences, rules, transactions, users } from "@/db/schema";
+import { accounts, apiKeys, budgets, categories, goals, recurrences, rules, transactions, users } from "@/db/schema";
 import { addMonthsToMonth, monthEnd, monthOf, monthStart, todayISO } from "./dates";
 import { occurrencesBetween } from "./recurrence";
 import { invoiceMonthFor } from "./cards";
@@ -10,13 +10,15 @@ import { invoiceMonthFor } from "./cards";
 export type AccountWithBalance = typeof accounts.$inferSelect & { balance: number };
 
 export async function getAccounts(householdId: string): Promise<AccountWithBalance[]> {
+  // Atenção: nas subconsultas a coluna vai como "accounts"."id" por extenso. Numa consulta de
+  // uma tabela só o Drizzle omite o nome da tabela, e `id` sozinho seria lido como t.id.
   const rows = await db
     .select({
       account: accounts,
       own: sql<string>`coalesce((select sum(case when t.type = 'income' then t.amount else -t.amount end)
-        from transactions t where t.account_id = ${accounts.id} and t.paid), 0)`,
+        from transactions t where t.account_id = "accounts"."id" and t.paid), 0)`,
       incoming: sql<string>`coalesce((select sum(t.amount)
-        from transactions t where t.to_account_id = ${accounts.id} and t.paid), 0)`,
+        from transactions t where t.to_account_id = "accounts"."id" and t.paid), 0)`,
     })
     .from(accounts)
     .where(eq(accounts.householdId, householdId))
@@ -313,4 +315,12 @@ export async function invoiceTotals(householdId: string, opts: { accountId?: str
   return rows
     .filter((r) => !opts.accountId || r.cardId === opts.accountId)
     .map((r) => ({ cardId: r.cardId, month: r.month!, total: Number(r.total), paid: Number(r.paid) }));
+}
+
+export async function getApiKeys(householdId: string) {
+  return db
+    .select({ id: apiKeys.id, name: apiKeys.name, createdAt: apiKeys.createdAt, lastUsedAt: apiKeys.lastUsedAt })
+    .from(apiKeys)
+    .where(eq(apiKeys.householdId, householdId))
+    .orderBy(asc(apiKeys.createdAt));
 }

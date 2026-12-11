@@ -189,3 +189,18 @@ export const rules = pgTable("rules", {
     .notNull()
     .references(() => categories.id, { onDelete: "cascade" }),
 });
+
+// Chaves de acesso à API (para cadastrar dados por fora do app). Guardamos só o hash.
+export const apiKeys = pgTable("api_keys", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  householdId: uuid("household_id")
+    .notNull()
+    .references(() => households.id, { onDelete: "cascade" }),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  keyHash: text("key_hash").notNull().unique(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at"),
+});
