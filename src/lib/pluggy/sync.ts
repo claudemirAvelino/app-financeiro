@@ -108,13 +108,18 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
     for (const ra of remote) {
       let [local] = await db.select().from(accounts).where(eq(accounts.pluggyAccountId, ra.id));
       if (local && local.householdId !== hid) continue;
-      const isNew = !local;
+      let isNew = false;
       if (!local) {
-        [local] = await db
+        // Duas sincronizações podem chegar juntas (tela + aviso do Pluggy): só uma cria a conta.
+        const created = await db
           .insert(accounts)
           .values({ householdId: hid, pluggyAccountId: ra.id, connectionId: conn.id, ...mapAccount(ra, conn.connectorName) })
+          .onConflictDoNothing({ target: accounts.pluggyAccountId })
           .returning();
-        newAccounts++;
+        isNew = created.length > 0;
+        [local] = isNew ? created : await db.select().from(accounts).where(eq(accounts.pluggyAccountId, ra.id));
+        if (!local || local.householdId !== hid) continue;
+        if (isNew) newAccounts++;
       } else if (local.connectionId !== conn.id) {
         await db.update(accounts).set({ connectionId: conn.id }).where(eq(accounts.id, local.id));
       }

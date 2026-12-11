@@ -64,3 +64,7 @@ cartões e importa os lançamentos.
 - Desconectar apaga a conexão no Pluggy; contas e lançamentos já importados permanecem.
 
 O código fica em `src/lib/pluggy/` (cliente da API, conversões e sincronização) e `src/actions/bank.ts`.
+
+Webhook: registre `https://<seu-domínio>/api/pluggy/webhook` no painel do Pluggy (evento `all`). O aviso só dispara
+uma sincronização daquele item; os dados vêm sempre da API. Com `PLUGGY_WEBHOOK_SECRET` definido, a assinatura
+`X-Pluggy-Signature` passa a ser exigida e o evento `transactions/deleted` remove os lançamentos correspondentes.

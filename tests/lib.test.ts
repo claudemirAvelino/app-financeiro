@@ -150,3 +150,19 @@ test("pluggy: conta e cartão viram contas do app", () => {
   const c = mapAccount({ ...base, type: "CREDIT", subtype: "CREDIT_CARD", name: "Nubank Platinum", creditData: { balanceCloseDate: "2026-12-25T00:00:00.000Z", balanceDueDate: "2027-01-05T00:00:00.000Z", creditLimit: 5000 } }, "Nubank");
   assert.deepEqual(c, { name: "Nubank Platinum", type: "credit_card", closingDay: 25, dueDay: 5, creditLimit: 500000 });
 });
+
+import { createHmac } from "node:crypto";
+import { validPluggySignature } from "../src/lib/pluggy/webhook";
+
+test("pluggy: assinatura do webhook", () => {
+  const body = '{"event":"item/updated","itemId":"x"}';
+  const now = 1_800_000_000_000;
+  const t = String(now / 1000);
+  const v1 = createHmac("sha256", "whsec_abc").update(`${t}.`).update(body).digest("hex");
+  assert.equal(validPluggySignature(body, `t=${t},v1=${v1}`, "whsec_abc", now), true);
+  assert.equal(validPluggySignature(body + " ", `t=${t},v1=${v1}`, "whsec_abc", now), false);
+  assert.equal(validPluggySignature(body, `t=${t},v1=${v1}`, "whsec_outro", now), false);
+  assert.equal(validPluggySignature(body, `t=${t},v1=${v1}`, "whsec_abc", now + 301_000), false);
+  assert.equal(validPluggySignature(body, null, "whsec_abc", now), false);
+  assert.equal(validPluggySignature(body, "v1=zz", "whsec_abc", now), false);
+});
