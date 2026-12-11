@@ -151,3 +151,33 @@ export async function fetchBills(accountId: string): Promise<PluggyBill[]> {
     return [];
   }
 }
+
+export type PluggyLoan = {
+  id: string;
+  productName: string;
+  kind: string;
+  contractAmount: number | null;
+  contractDate: string | null;
+  dueDate: string | null;
+  firstInstallmentDueDate: string | null;
+  amortizationScheduled: string | null;
+  CET: number | null;
+  interestRates: { preFixedRate: number | null; postFixedRate: number | null; taxPeriodicity: string | null; referentialRateIndexerType: string | null }[] | null;
+  installments: {
+    totalNumberOfInstallments: number | null;
+    contractRemainingNumber: number | null;
+    paidInstallments: number | null;
+    dueInstallments: number | null;
+    pastDueInstallments: number | null;
+  } | null;
+  payments: { contractOutstandingBalance: number | null; releases: { paidDate: string | null; paidAmount: number | null }[] | null } | null;
+};
+
+/** Empréstimos e financiamentos do item. Nem todo banco informa; nesse caso devolve lista vazia. */
+export async function fetchLoans(itemId: string): Promise<PluggyLoan[]> {
+  try {
+    return (await request<Page<PluggyLoan>>("GET", "loans", { query: { itemId, pageSize: 100 } })).results ?? [];
+  } catch {
+    return [];
+  }
+}

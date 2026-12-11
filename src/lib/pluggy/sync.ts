@@ -5,7 +5,7 @@ import { accounts, bankConnections, transactions } from "@/db/schema";
 import { addDays, todayISO } from "@/lib/dates";
 import { normalizeDescription } from "@/lib/import";
 import { getCategories, getRules } from "@/lib/queries";
-import { fetchAccounts, fetchBills, fetchItem, fetchTransactions, refreshItem, type PluggyItem } from "./client";
+import { fetchAccounts, fetchBills, fetchItem, fetchLoans, fetchTransactions, refreshItem, type PluggyItem } from "./client";
 import { PAYMENT_HASH_PREFIX, PENDING_HASH_PREFIX, billForPayment, billRefs, mapAccount, mapTransaction, toCents, txDate } from "./map";
 
 type Connection = typeof bankConnections.$inferSelect;
@@ -107,6 +107,8 @@ export type SyncResult = {
   newAccounts: number;
   status: string;
   /** O que o banco informou de cada conta nesta sincronização (para conferência). */
+  /** Empréstimos e financiamentos que o banco informou (sem número de contrato). */
+  loans: unknown[];
   remote: {
     name: string;
     type: string;
@@ -317,7 +319,24 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
       .update(bankConnections)
       .set({ status: item.status, lastSyncAt: new Date(), lastError, connectorName: item.connector?.name ?? conn.connectorName })
       .where(eq(bankConnections.id, conn.id));
-    return { imported, newAccounts, status: item.status, remote: report };
+    const loans = (await fetchLoans(conn.itemId)).map((l) => ({
+      product: l.productName,
+      kind: l.kind,
+      contractAmount: l.contractAmount,
+      contractDate: l.contractDate,
+      firstDue: l.firstInstallmentDueDate,
+      lastDue: l.dueDate,
+      amortization: l.amortizationScheduled,
+      cet: l.CET,
+      rates: l.interestRates,
+      installments: l.installments,
+      outstanding: l.payments?.contractOutstandingBalance ?? null,
+      lastPayments: [...(l.payments?.releases ?? [])]
+        .sort((a, b) => String(b.paidDate).localeCompare(String(a.paidDate)))
+        .slice(0, 8)
+        .map((r) => ({ date: r.paidDate, amount: r.paidAmount })),
+    }));
+    return { imported, newAccounts, status: item.status, remote: report, loans };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Erro ao sincronizar.";
     await db
