@@ -112,6 +112,7 @@ export type SyncResult = {
     bankBalance: number;
     fetched: number;
     withBill?: number;
+    unbilled?: { status: string; count: number; from: string; to: string; debit: number; credit: number }[];
     closingDay?: number | null;
     dueDay?: number | null;
     bills?: { due: string; closing: string | null; total: number }[];
@@ -189,6 +190,12 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
         fetched: fetched.length,
         ...(isCard && {
           withBill: fetched.filter((t) => t.creditCardMetadata?.billId).length,
+          unbilled: ["PENDING", "POSTED"].map((status) => {
+            const list = fetched.filter((t) => !t.creditCardMetadata?.billId && (t.status ?? "POSTED") === status);
+            const dates = list.map((t) => txDate(t.date)).sort();
+            const sum = (type: string) => Math.round(list.filter((t) => t.type === type).reduce((a, t) => a + Math.abs(t.amount), 0) * 100) / 100;
+            return { status, count: list.length, from: dates[0] ?? "", to: dates[dates.length - 1] ?? "", debit: sum("DEBIT"), credit: sum("CREDIT") };
+          }),
           closingDay: local.closingDay,
           dueDay: local.dueDay,
           bills: rawBills
