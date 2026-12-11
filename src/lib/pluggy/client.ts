@@ -120,15 +120,19 @@ export async function fetchAccounts(itemId: string): Promise<PluggyAccount[]> {
 
 export async function fetchTransactions(
   accountId: string,
-  filter: { from?: string; createdAtFrom?: string },
+  filter: { dateFrom?: string; createdAtFrom?: string },
 ): Promise<PluggyTransaction[]> {
+  // v2: paginação por cursor; `next` é o link da página seguinte e traz o cursor em `after`.
   const all: PluggyTransaction[] = [];
-  for (let page = 1; page <= 40; page++) {
-    const r = await request<Page<PluggyTransaction>>("GET", "transactions", {
-      query: { accountId, pageSize: 500, page, ...filter },
+  let after: string | undefined;
+  for (let page = 0; page < 200; page++) {
+    const r = await request<{ results: PluggyTransaction[]; next: string | null }>("GET", "v2/transactions", {
+      query: { accountId, ...filter, after },
     });
     all.push(...r.results);
-    if (page >= r.totalPages || r.results.length === 0) break;
+    const cursor = r.next ? new URL(r.next, baseUrl()).searchParams.get("after") : null;
+    if (!cursor || r.results.length === 0) break;
+    after = cursor;
   }
   return all;
 }

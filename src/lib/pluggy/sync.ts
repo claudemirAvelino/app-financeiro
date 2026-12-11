@@ -129,7 +129,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
       // (assim um lançamento que a pessoa apagou no app não volta).
       const filter =
         isNew || !conn.lastSyncAt
-          ? { from: addDays(todayISO(), -HISTORY_DAYS) }
+          ? { dateFrom: addDays(todayISO(), -HISTORY_DAYS) }
           : { createdAtFrom: new Date(conn.lastSyncAt.getTime() - 24 * 60 * 60 * 1000).toISOString() };
       const values = [];
       for (const t of await fetchTransactions(ra.id, filter)) {
