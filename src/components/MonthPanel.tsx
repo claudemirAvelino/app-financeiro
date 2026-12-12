@@ -17,13 +17,20 @@ function Row({ label, cents, muted, strong, signed }: { label: React.ReactNode; 
   );
 }
 
-function Panel({ title, value, note, children, tone }: {
+function Panel({ title, value, note, children, tone, href }: {
   title: string; value: React.ReactNode; note?: React.ReactNode; children?: React.ReactNode; tone?: "primary";
+  /** Tela onde estão os lançamentos que formam o valor. */
+  href: string;
 }) {
   return (
     <section className={`card flex flex-col ${tone === "primary" ? "ring-1 ring-primary/40" : ""}`}>
-      <h2 className="text-xs text-muted">{title}</h2>
-      <p className="mt-1 text-2xl font-semibold tabular-nums sm:text-3xl">{value}</p>
+      <Link href={href} className="group -m-2 rounded-xl p-2 hover:bg-surface-2">
+        <h2 className="flex items-center justify-between gap-2 text-xs text-muted">
+          {title}
+          <span aria-hidden className="text-base leading-none text-primary opacity-60 group-hover:opacity-100">›</span>
+        </h2>
+        <p className="mt-1 text-2xl font-semibold tabular-nums sm:text-3xl">{value}</p>
+      </Link>
       {note && <div className="mt-1 text-xs text-muted">{note}</div>}
       {children && (
         <details className="mt-3 text-sm">
@@ -51,6 +58,7 @@ export function MonthPanel({ v }: { v: MonthView & { lastSync: Date | null } }) 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <Panel
         title="Saldo agora · todas as contas"
+        href="/contas"
         tone="primary"
         value={<Money cents={v.balance.cash} signed={v.balance.cash < 0} />}
         note={
@@ -72,6 +80,7 @@ export function MonthPanel({ v }: { v: MonthView & { lastSync: Date | null } }) 
 
       <Panel
         title={`Previsto para o fim de ${monthName(v.month)}`}
+        href={`/contas-do-mes?m=${v.month}`}
         value={<Money cents={v.forecast} signed />}
         note={
           <>
@@ -105,6 +114,7 @@ export function MonthPanel({ v }: { v: MonthView & { lastSync: Date | null } }) 
 
       <Panel
         title={`Custo de ${monthName(v.month)} · o que sai das contas`}
+        href={`/lancamentos?m=${v.month}&custo=1`}
         value={<Money cents={v.cost.total} />}
         note={
           <>
@@ -133,11 +143,12 @@ export function MonthPanel({ v }: { v: MonthView & { lastSync: Date | null } }) 
           Compra no cartão entra no mês em que a fatura vence, não no dia da compra. O que você compra agora no cartão
           aparece no custo de {monthName(addMonthsToMonth(v.month, 1))}.
         </p>
-        <Link href={`/lancamentos?m=${v.month}`} className="text-xs font-medium text-primary">Ver lançamentos do mês</Link>
+        <Link href={`/lancamentos?m=${v.month}&custo=1`} className="text-xs font-medium text-primary">Ver os lançamentos desse custo</Link>
       </Panel>
 
       <Panel
         title="Custo fixo mensal"
+        href={`/contas-do-mes?m=${v.month}`}
         value={<Money cents={v.fixed.total} />}
         note={
           <>
@@ -174,6 +185,7 @@ export function MonthPanel({ v }: { v: MonthView & { lastSync: Date | null } }) 
 
       <Panel
         title={`Parcelas em ${monthName(v.month)}`}
+        href="/planejamento"
         value={<Money cents={v.installments.total} />}
         note={
           <>
@@ -222,6 +234,7 @@ export function MonthPanel({ v }: { v: MonthView & { lastSync: Date | null } }) 
 
       <Panel
         title="Renda"
+        href={`/lancamentos?m=${v.month}&tipo=income`}
         value={<>{formatMoney(v.income.fixedTotal)}<span className="text-sm font-normal text-muted"> /mês fixa</span></>}
         note={
           <>

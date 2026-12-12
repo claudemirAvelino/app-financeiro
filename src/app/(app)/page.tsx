@@ -17,11 +17,16 @@ import { TxList } from "@/components/TxList";
 import { Empty, Money, PageHeader, Progress } from "@/components/ui";
 import { NewTransactionButton } from "@/components/AppData";
 
-function Tile({ label, children, note }: { label: string; children: React.ReactNode; note?: React.ReactNode }) {
+function Tile({ label, children, note, href }: { label: string; children: React.ReactNode; note?: React.ReactNode; href: string }) {
   return (
     <div className="card">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 text-xl font-semibold tabular-nums sm:text-2xl">{children}</p>
+      <Link href={href} className="group -m-2 block rounded-xl p-2 hover:bg-surface-2">
+        <p className="flex items-center justify-between gap-2 text-xs text-muted">
+          {label}
+          <span aria-hidden className="text-base leading-none text-primary opacity-60 group-hover:opacity-100">›</span>
+        </p>
+        <p className="mt-1 text-xl font-semibold tabular-nums sm:text-2xl">{children}</p>
+      </Link>
       {note && <p className="mt-1 text-xs text-muted">{note}</p>}
     </div>
   );
@@ -83,23 +88,26 @@ export default async function DashboardPage({
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <Tile
             label="Saldo em contas"
+            href="/contas"
             note={<>{cash.length} conta{cash.length === 1 ? "" : "s"} · <Link href="/patrimonio" className="font-medium text-primary">patrimônio {formatMoney(netWorth(active).net)}</Link></>}
           >
             <Money cents={balance} />
           </Tile>
           <Tile
             label="Receitas do mês"
+            href={`/lancamentos?m=${month}&tipo=income`}
             note={totals.incomePending ? `${formatMoney(totals.incomePending)} a receber` : "tudo recebido"}
           >
             <Money cents={totals.income} />
           </Tile>
           <Tile
             label="Despesas do mês"
+            href={`/lancamentos?m=${month}&tipo=expense`}
             note={totals.expensePending ? `${formatMoney(totals.expensePending)} a pagar` : "tudo pago"}
           >
             <Money cents={totals.expense} />
           </Tile>
-          <Tile label="Resultado do mês" note={result >= 0 ? "sobrou" : "faltou"}>
+          <Tile label="Resultado do mês" href={`/lancamentos?m=${month}`} note={result >= 0 ? "sobrou" : "faltou"}>
             <Money cents={result} signed />
           </Tile>
         </div>
