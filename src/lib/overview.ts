@@ -40,7 +40,8 @@ export async function freeBalanceData(householdId: string, preloaded?: AccountWi
       const open = inv.total - inv.paid;
       const due = invoiceDueDate(inv.month, card.dueDay ?? 10);
       // Fatura vencida há mais de 10 dias e ainda "aberta" quase sempre é pagamento que o banco não casou.
-      if (open <= 0 || due < addDays(today, -10) || due > horizon) continue;
+      // Menos de R$ 1,00 em aberto é resto de arredondamento do banco, não conta a pagar.
+      if (open < 100 || due < addDays(today, -10) || due > horizon) continue;
       commitments.push({ date: due, amount: open, label: `Fatura ${card.name}`, kind: "invoice" });
     }
   }
