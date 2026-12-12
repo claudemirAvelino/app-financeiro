@@ -20,6 +20,34 @@ Funciona no computador e no celular (dá para instalar na tela inicial como app)
 - **Orçamento** por categoria e **metas** de economia.
 - **Família** — cada pessoa tem seu login; quem entra com o código de convite compartilha os mesmos dados.
 
+## Planejamento, simulações e controle
+
+- **Saldo livre** (tela inicial): saldo em contas − tudo o que vence até a véspera da próxima receita prevista (ou o fim do mês) − reservas guardadas nas próprias contas. O cartão mostra a conta completa.
+- **Projeção** de 12, 24 ou 36 meses, por mês, trimestre, semestre ou ano, separando o que é confirmado (contas fixas e parcelas cadastradas) do que é estimado (média dos últimos meses completos). Parte do saldo previsto para o fim do mês corrente.
+- **Simulações**: simulador rápido de compra (parcelas, juros pela tabela Price, custo em horas de trabalho) e cenários guardados à parte. Nenhum cenário cria, altera ou apaga lançamentos.
+- **Alertas** explicáveis (saldo negativo previsto, possível lançamento em dobro, vencimentos concentrados, parcelas terminando, custo fixo que subiu, categoria acima da média, assinaturas prováveis), que podem ser dispensados.
+- **Indicadores** com a fórmula escrita ao lado de cada um; quando falta dado, o motivo aparece no lugar do número.
+- **Fechamento do mês**: previsto x realizado; mês fechado recusa alterações (tela, importação e API) até ser reaberto, e a reabertura fica registrada.
+- **Centros de custo e projetos** (orçamento, pago, a pagar, execução), **provisões** para gastos anuais e **inventário** de bens (valor de compra, data, garantia).
+- **Importação com histórico**: cada arquivo vira um lote que pode ser desfeito (só o que não foi editado e não está em mês fechado). Também aceita JSON colado, com conferência antes de gravar.
+- **Cópia dos dados** em Ajustes: CSV dos lançamentos e JSON completo (sem senhas, chaves ou conexões bancárias). A restauração só entra numa família sem lançamentos.
+
+### API por chave
+
+Chaves criadas em Ajustes têm permissão (só consulta ou consulta e cadastro) e validade opcional; cada chamada fica registrada e há limite de 120 chamadas por minuto por chave. A descrição completa fica em `/api/v1/openapi.json`.
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /api/v1/context` | contas, categorias, centros e regras |
+| `GET /api/v1/transactions` | lançamentos por período |
+| `GET /api/v1/planning` | patrimônio, histórico mensal, projeção e parcelamentos |
+| `GET /api/v1/summary` | saldo livre, indicadores e alertas |
+| `POST /api/v1/simulate` | simula itens sobre a projeção, sem gravar |
+| `POST /api/v1/batch` | cadastra em lote (reenvio com o mesmo `ref` não duplica); `?dryRun=1` só valida |
+| `POST /api/v1/sync` | atualiza os bancos conectados |
+
+Limitação conhecida: o acesso via MCP/OAuth (ChatGPT) ainda não segue a permissão e a validade das chaves.
+
 ## Rodar localmente
 
 Precisa de Node 20+ e um Postgres.

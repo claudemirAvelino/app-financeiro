@@ -5,7 +5,9 @@ import {
   expensesByCategory, getAccounts, getBudgets, getGoals, invoiceTotals,
   listTransactions, monthlyHistory, monthTotals,
 } from "@/lib/queries";
-import { formatMonth, monthEnd, monthOf, monthStart, resolveMonth, todayISO } from "@/lib/dates";
+import { formatDate, formatMonth, monthEnd, monthOf, monthStart, resolveMonth, todayISO } from "@/lib/dates";
+import { freeBalanceData, insightsData } from "@/lib/overview";
+import { InsightList } from "@/components/Insights";
 import { invoiceMonthFor } from "@/lib/cards";
 import { formatMoney } from "@/lib/money";
 import { MonthNav } from "@/components/MonthNav";
@@ -47,6 +49,8 @@ export default async function DashboardPage({
     invoiceTotals(hid),
   ]);
 
+  const isCurrent = month === monthOf(today);
+  const [free, insights] = isCurrent ? await Promise.all([freeBalanceData(hid, accounts), insightsData(hid)]) : [null, []];
   const active = accounts.filter((a) => !a.archived);
   const cash = active.filter((a) => isCashType(a.type));
   const cards = active.filter((a) => a.type === "credit_card");
@@ -94,6 +98,58 @@ export default async function DashboardPage({
           <Money cents={result} signed />
         </Tile>
       </div>
+
+      {free && (
+        <section className="card mt-3">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+            <div>
+              <h2 className="text-xs text-muted">Saldo livre até {formatDate(free.until)}</h2>
+              <p className="mt-1 text-2xl font-semibold"><Money cents={free.free} signed /></p>
+            </div>
+            <p className="text-sm text-muted">
+              {free.free > 0
+                ? <>dá para gastar <b className="tabular-nums text-text">{formatMoney(free.perDay)}</b> por dia nos próximos {free.days} {free.days === 1 ? "dia" : "dias"}</>
+                : <span className="font-medium text-expense">faltam {formatMoney(-free.free)} para cobrir o que vence até lá</span>}
+            </p>
+            <p className="text-sm text-muted">
+              Previsão para o fim do mês: <b className="tabular-nums text-text">{formatMoney(free.endOfMonth)}</b>
+            </p>
+          </div>
+          <details className="mt-3 text-sm">
+            <summary className="cursor-pointer text-xs font-medium text-primary">Como chegamos nesse valor</summary>
+            <ul className="mt-2 space-y-1">
+              <li className="flex justify-between gap-3"><span>Saldo em contas hoje</span><Money cents={free.cash} /></li>
+              {free.due.map((c, i) => (
+                <li key={i} className="flex justify-between gap-3 text-muted">
+                  <span className="truncate">− {c.label} · {c.date < today ? <span className="text-expense">venceu em {formatDate(c.date)}</span> : `vence em ${formatDate(c.date)}`}</span>
+                  <Money cents={c.amount} />
+                </li>
+              ))}
+              {free.reserved > 0 && (
+                <li className="flex justify-between gap-3 text-muted"><span>− Reservas guardadas nas contas (metas e provisões)</span><Money cents={free.reserved} /></li>
+              )}
+              <li className="flex justify-between gap-3 border-t border-border pt-1 font-medium"><span>Saldo livre</span><Money cents={free.free} signed /></li>
+            </ul>
+            <p className="mt-2 text-xs text-muted">
+              {free.nextIncome
+                ? `Vale até a véspera do próximo recebimento previsto (${free.nextIncome.label}, ${formatDate(free.nextIncome.date)}).`
+                : "Sem recebimento previsto cadastrado, a conta vai até o fim do mês."}{" "}
+              Compras no cartão entram pela fatura em aberto, uma única vez. A previsão do fim do mês soma o que falta receber e
+              tira o que falta pagar no mês.
+            </p>
+          </details>
+        </section>
+      )}
+
+      {insights.length > 0 && (
+        <section className="mt-3">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="h2">Alertas</h2>
+            {insights.length > 3 && <Link href="/planejamento/alertas" className="text-sm font-medium text-primary">Ver os {insights.length}</Link>}
+          </div>
+          <InsightList items={insights.slice(0, 3)} />
+        </section>
+      )}
 
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         <section className="card">

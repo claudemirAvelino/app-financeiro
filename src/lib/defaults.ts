@@ -37,5 +37,7 @@ export const ACCOUNT_TYPE_LABEL = {
 export const FREQUENCY_LABEL = {
   weekly: "Toda semana",
   monthly: "Todo mês",
+  quarterly: "A cada 3 meses",
+  semiannual: "A cada 6 meses",
   yearly: "Todo ano",
 } as const;

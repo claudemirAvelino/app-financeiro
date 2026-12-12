@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { getAccounts, getCategories, listTransactions } from "@/lib/queries";
+import { getAccounts, getCategories, getCenters, listTransactions } from "@/lib/queries";
 import { monthEnd, monthStart, resolveMonth } from "@/lib/dates";
 import { isUUID } from "@/lib/guards";
 import { MonthNav } from "@/components/MonthNav";
@@ -24,28 +24,33 @@ export default async function TransactionsPage({
   const tipo = ["income", "expense", "transfer"].includes(one("tipo") ?? "") ? (one("tipo") as "income" | "expense" | "transfer") : undefined;
   const status = ["paid", "pending"].includes(one("status") ?? "") ? (one("status") as "paid" | "pending") : undefined;
   const q = one("q")?.slice(0, 80);
+  const centro = isUUID(one("centro")) ? one("centro") : undefined;
 
-  const [accounts, categories, rows] = await Promise.all([
+  // Com centro ou projeto escolhido a lista mostra todos os meses: um projeto atravessa vários.
+  const [accounts, categories, centers, rows] = await Promise.all([
     getAccounts(user.householdId),
     getCategories(user.householdId),
+    getCenters(user.householdId),
     listTransactions(user.householdId, {
-      from: monthStart(month), to: monthEnd(month),
-      accountId: conta, categoryId: categoria, type: tipo, status, q,
+      ...(centro ? {} : { from: monthStart(month), to: monthEnd(month) }),
+      accountId: conta, categoryId: categoria, type: tipo, status, q, centerId: centro,
     }),
   ]);
+  const center = centers.find((c) => c.id === centro);
   const income = rows.filter((r) => r.type === "income").reduce((s, r) => s + r.amount, 0);
   const expense = rows.filter((r) => r.type === "expense").reduce((s, r) => s + r.amount, 0);
-  const filtered = Boolean(conta || categoria || tipo || status || q);
+  const filtered = Boolean(conta || categoria || tipo || status || q || centro);
 
   return (
     <>
       <PageHeader title="Lançamentos">
-        <MonthNav month={month} basePath="/lancamentos" params={{ conta, categoria, tipo, status, q }} />
+        <MonthNav month={month} basePath="/lancamentos" params={{ conta, categoria, tipo, status, q, centro }} />
         <NewTransactionButton>+ Novo</NewTransactionButton>
       </PageHeader>
 
       <form className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" action="/lancamentos">
         <input type="hidden" name="m" value={month} />
+        {centro && <input type="hidden" name="centro" value={centro} />}
         <input name="q" defaultValue={q} placeholder="Buscar descrição" className="input col-span-2 sm:col-span-1" aria-label="Buscar" />
         <select name="conta" defaultValue={conta ?? ""} className="input" aria-label="Conta">
           <option value="">Todas as contas</option>
@@ -71,6 +76,13 @@ export default async function TransactionsPage({
           {filtered && <Link href={`/lancamentos?m=${month}`} className="btn" aria-label="Limpar filtros">✕</Link>}
         </div>
       </form>
+
+      {center && (
+        <p className="mb-3 text-sm">
+          {center.kind === "project" ? "Projeto" : "Centro de custo"}: <b>{center.name}</b> · todos os meses.{" "}
+          <Link href={`/lancamentos?m=${month}`} className="font-medium text-primary">Ver tudo</Link>
+        </p>
+      )}
 
       <div className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">
         <span className="text-muted">Receitas <Money cents={income} className="ml-1 font-semibold text-income" /></span>

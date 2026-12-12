@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { netWorth, wealthGroup } from "@/lib/accountTypes";
 import { getAccounts, type AccountWithBalance } from "@/lib/queries";
 import { snapshotBalances, wealthHistory } from "@/lib/wealth";
-import { formatMonth } from "@/lib/dates";
+import { formatDate, formatMonth, todayISO } from "@/lib/dates";
 import { ACCOUNT_TYPE_LABEL } from "@/lib/defaults";
 import { formatMoney } from "@/lib/money";
 import { AccountButton } from "@/components/AccountDialog";
@@ -53,6 +53,9 @@ function Group({
                   {a.rateLabel && ` · ${a.rateLabel}`}
                   {a.installmentsLeft ? ` · faltam ${a.installmentsLeft} parcelas` : ""}
                   {a.endsOn && ` · até ${formatMonth(a.endsOn.slice(0, 7), true)}`}
+                  {a.purchaseValue ? ` · comprado por ${formatMoney(a.purchaseValue)}${a.purchasedOn ? ` em ${formatDate(a.purchasedOn)}` : ""}` : ""}
+                  {a.valuedOn && !a.pluggyAccountId && ` · valor estimado em ${formatDate(a.valuedOn)}`}
+                  {a.warrantyUntil && (a.warrantyUntil >= todayISO() ? ` · garantia até ${formatDate(a.warrantyUntil)}` : " · garantia vencida")}
                 </p>
               </div>
               <Money cents={Math.abs(a.balance)} className="text-sm font-semibold" />

@@ -5,6 +5,8 @@ import type { Frequency } from "@/db/schema";
 export function occurrence(start: string, frequency: Frequency, k: number): string {
   if (frequency === "weekly") return addDays(start, 7 * k);
   if (frequency === "yearly") return addMonths(start, 12 * k);
+  if (frequency === "quarterly") return addMonths(start, 3 * k);
+  if (frequency === "semiannual") return addMonths(start, 6 * k);
   return addMonths(start, k);
 }
 

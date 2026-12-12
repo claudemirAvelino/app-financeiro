@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { accounts, apiKeys, budgets, categories, goals, recurrences, rules, splits, transactions, users } from "@/db/schema";
+import { accounts, apiKeys, budgets, categories, centers, goals, recurrences, rules, splits, transactions, users } from "@/db/schema";
 import { addMonthsToMonth, monthEnd, monthOf, monthStart, todayISO } from "./dates";
 import { occurrencesBetween } from "./recurrence";
 import { invoiceMonthFor } from "./cards";
@@ -108,6 +108,7 @@ export type TxFilters = {
   limit?: number;
   offset?: number;
   installmentsOnly?: boolean;
+  centerId?: string;
 };
 
 const toAccount = alias(accounts, "to_account");
@@ -125,6 +126,7 @@ export async function listTransactions(householdId: string, f: TxFilters = {}) {
   if (f.q) conds.push(ilike(transactions.description, `%${f.q.replace(/[%_\\]/g, "\\$&")}%`));
   if (f.installmentsOnly) conds.push(sql`${transactions.installmentGroup} is not null`);
   if (f.billsOnly) conds.push(eq(transactions.bill, true));
+  if (f.centerId) conds.push(eq(transactions.centerId, f.centerId));
   if (f.invoice) {
     conds.push(eq(transactions.invoiceMonth, f.invoice.month));
     conds.push(
@@ -155,6 +157,8 @@ export async function listTransactions(householdId: string, f: TxFilters = {}) {
       toAccountName: toAccount.name,
       categoryName: categories.name,
       categoryColor: categories.color,
+      centerId: transactions.centerId,
+      centerName: centers.name,
       // Divisão com outras pessoas: quantas partes e quantas ainda não foram pagas.
       splitCount: sql<number>`(select count(*)::int from splits s where s.transaction_id = "transactions"."id")`,
       splitOpen: sql<number>`(select count(*)::int from splits s where s.transaction_id = "transactions"."id" and not s.paid)`,
@@ -163,6 +167,7 @@ export async function listTransactions(householdId: string, f: TxFilters = {}) {
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
     .leftJoin(toAccount, eq(toAccount.id, transactions.toAccountId))
     .leftJoin(categories, eq(categories.id, transactions.categoryId))
+    .leftJoin(centers, eq(centers.id, transactions.centerId))
     .where(and(...conds))
     .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id))
     .limit(f.limit ?? 1000)
@@ -266,6 +271,10 @@ export async function monthlyHistory(householdId: string, month: string, n = 6) 
   });
 }
 
+export async function getCenters(householdId: string) {
+  return db.select().from(centers).where(eq(centers.householdId, householdId)).orderBy(asc(centers.done), asc(centers.kind), asc(centers.name));
+}
+
 export async function getBudgets(householdId: string) {
   return db.select().from(budgets).where(eq(budgets.householdId, householdId));
 }
@@ -334,7 +343,7 @@ export async function invoiceTotals(householdId: string, opts: { accountId?: str
 
 export async function getApiKeys(householdId: string) {
   return db
-    .select({ id: apiKeys.id, name: apiKeys.name, createdAt: apiKeys.createdAt, lastUsedAt: apiKeys.lastUsedAt })
+    .select({ id: apiKeys.id, name: apiKeys.name, createdAt: apiKeys.createdAt, lastUsedAt: apiKeys.lastUsedAt, scopes: apiKeys.scopes, expiresAt: apiKeys.expiresAt })
     .from(apiKeys)
     .where(eq(apiKeys.householdId, householdId))
     .orderBy(asc(apiKeys.createdAt));
