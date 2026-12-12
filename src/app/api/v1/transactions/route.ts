@@ -1,4 +1,4 @@
-import { authenticateApi } from "@/lib/apiAuth";
+import { authenticateApi, denied } from "@/lib/apiAuth";
 import { isISODate } from "@/lib/dates";
 import { isUUID } from "@/lib/guards";
 import { listTransactions } from "@/lib/queries";
@@ -6,7 +6,7 @@ import { listTransactions } from "@/lib/queries";
 /** Lançamentos da família (somente leitura), com filtros opcionais `from`, `to` (AAAA-MM-DD) e `accountId`. */
 export async function GET(request: Request) {
   const auth = await authenticateApi(request);
-  if (!auth) return Response.json({ error: "Chave de acesso inválida." }, { status: 401 });
+  if (!auth) return denied(request);
   const q = new URL(request.url).searchParams;
   const from = q.get("from");
   const to = q.get("to");

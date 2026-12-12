@@ -27,7 +27,8 @@ const REFS = ["accountId", "toAccountId", "categoryId", "centerId", "recurrenceI
 const TIMES = ["createdAt", "updatedAt"];
 
 /**
- * Restaura uma cópia numa família vazia (sem contas nem lançamentos). Tudo recebe ids novos e
+ * Restaura uma cópia numa família sem lançamentos (as contas e categorias criadas no cadastro
+ * dão lugar às da cópia). Tudo recebe ids novos e
  * as ligações entre os registros são refeitas. Grava tudo ou nada.
  */
 export async function restoreBackup(householdId: string, userId: string, data: unknown): Promise<{ error: string } | { restored: Record<string, number> }> {
@@ -38,9 +39,9 @@ export async function restoreBackup(householdId: string, userId: string, data: u
     if (b[name]!.length > 200_000) return { error: "Cópia grande demais." };
   }
   const [{ n }] = await db
-    .select({ n: sql<number>`(select count(*) from accounts where household_id = ${householdId})::int + (select count(*) from transactions where household_id = ${householdId})::int` })
+    .select({ n: sql<number>`(select count(*) from recurrences where household_id = ${householdId})::int + (select count(*) from transactions where household_id = ${householdId})::int` })
     .from(sql`(select 1) as one`);
-  if (n > 0) return { error: "A restauração só é feita numa família vazia, sem contas nem lançamentos, para nunca misturar ou sobrescrever dados." };
+  if (n > 0) return { error: "A restauração só é feita numa família vazia, sem nenhum lançamento, para nunca misturar ou sobrescrever dados." };
 
   const ids = new Map<string, string>();
   for (const name of Object.keys(TABLES) as TableName[]) {
@@ -66,7 +67,8 @@ export async function restoreBackup(householdId: string, userId: string, data: u
   const restored: Record<string, number> = {};
   try {
     await db.transaction(async (tx) => {
-      // Categorias padrão criadas no cadastro dão lugar às da cópia.
+      // Contas e categorias criadas no cadastro (ainda sem uso) dão lugar às da cópia.
+      await tx.delete(accounts).where(eq(accounts.householdId, householdId));
       await tx.delete(categories).where(eq(categories.householdId, householdId));
       for (const name of Object.keys(TABLES) as TableName[]) {
         const rows = b[name]!.map(prepare);

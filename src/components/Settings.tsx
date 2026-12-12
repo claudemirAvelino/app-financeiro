@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { addRule, createApiKey, deleteApiKey, deleteCategory, deleteRule, renameHousehold, saveCategory } from "@/actions/manage";
+import { addRule, createApiKey, deleteApiKey, deleteCategory, deleteRule, renameHousehold, restoreFromBackup, saveCategory } from "@/actions/manage";
 import { CATEGORY_COLORS } from "@/lib/defaults";
 import type { CategoryKind } from "@/db/schema";
 import { useAppData, type CategoryOption } from "./AppData";
@@ -139,7 +139,7 @@ export function RuleManager({ rules }: { rules: { id: string; pattern: string; c
   );
 }
 
-export function ApiKeyManager({ keys }: { keys: { id: string; name: string; lastUsed: string | null }[] }) {
+export function ApiKeyManager({ keys }: { keys: { id: string; name: string; lastUsed: string | null; canWrite: boolean; expires: string | null; expired: boolean }[] }) {
   const [created, setCreated] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -151,7 +151,11 @@ export function ApiKeyManager({ keys }: { keys: { id: string; name: string; last
           {keys.map((k) => (
             <li key={k.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1 truncate">
-                {k.name} <span className="text-xs text-muted">· {k.lastUsed ? `usada em ${k.lastUsed}` : "nunca usada"}</span>
+                {k.name}{" "}
+                <span className="text-xs text-muted">
+                  · {k.canWrite ? "consulta e cadastro" : "só consulta"} · {k.lastUsed ? `usada em ${k.lastUsed}` : "nunca usada"}
+                  {k.expires && <span className={k.expired ? "text-expense" : ""}> · {k.expired ? "venceu" : "vence"} em {k.expires}</span>}
+                </span>
               </span>
               <button
                 type="button"
@@ -194,10 +198,12 @@ export function ApiKeyManager({ keys }: { keys: { id: string; name: string; last
           onSubmit={(e) => {
             e.preventDefault();
             const form = e.currentTarget;
-            const name = String(new FormData(form).get("name") ?? "");
+            const fd = new FormData(form);
+            const name = String(fd.get("name") ?? "");
+            const days = Number(fd.get("days")) || null;
             setError(null);
             start(async () => {
-              const result = await createApiKey(name);
+              const result = await createApiKey(name, { write: fd.get("scope") !== "read", days });
               if ("error" in result) setError(result.error);
               else {
                 setCreated(result.key);
@@ -207,10 +213,51 @@ export function ApiKeyManager({ keys }: { keys: { id: string; name: string; last
           }}
         >
           <input name="name" className="input min-w-0 flex-1" placeholder="Nome da chave (ex.: Claude)" aria-label="Nome da chave" maxLength={60} required />
+          <select name="scope" className="input w-auto" aria-label="Permissão" defaultValue="write">
+            <option value="write">Consultar e cadastrar</option>
+            <option value="read">Só consultar</option>
+          </select>
+          <select name="days" className="input w-auto" aria-label="Validade" defaultValue="">
+            <option value="">Sem validade</option>
+            <option value="30">Vale 30 dias</option>
+            <option value="90">Vale 90 dias</option>
+            <option value="365">Vale 1 ano</option>
+          </select>
           <button type="submit" className="btn" disabled={pending}>Gerar chave</button>
         </form>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-expense">{error}</p>}
     </div>
+  );
+}
+
+/** Restaura uma cópia completa. Só funciona numa família vazia, para nunca sobrescrever dados. */
+export function RestoreForm() {
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <details>
+      <summary className="cursor-pointer text-xs font-medium text-primary">Restaurar uma cópia</summary>
+      <form
+        className="mt-2 flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          setMessage(null);
+          start(async () => {
+            const r = await restoreFromBackup(fd);
+            setMessage("error" in r ? { ok: false, text: r.error } : { ok: true, text: `Cópia restaurada: ${r.transactions} lançamentos em ${r.accounts} contas.` });
+          });
+        }}
+      >
+        <input name="file" type="file" accept=".json,application/json" className="input min-w-0 flex-1 py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1 file:text-sm file:text-text" aria-label="Arquivo da cópia" required />
+        <button type="submit" className="btn" disabled={pending}>{pending ? "Restaurando…" : "Restaurar"}</button>
+      </form>
+      <p className="mt-1 text-xs text-muted">
+        A restauração só é aceita numa família sem nenhum lançamento (por exemplo, um cadastro novo); as contas e
+        categorias criadas no cadastro dão lugar às da cópia. Os bancos precisam ser conectados de novo depois.
+      </p>
+      {message && <p role={message.ok ? "status" : "alert"} className={`mt-2 text-sm ${message.ok ? "text-income" : "text-expense"}`}>{message.text}</p>}
+    </details>
   );
 }

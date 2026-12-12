@@ -351,3 +351,152 @@ test("planejamento: centavos da primeira parcela não duplicam o parcelamento; m
   assert.equal(pr.assumptions.otherIncome, 1100);
   assert.equal(project([inc("2026-11", 900)], [], "2026-12").assumptions.otherIncome, 900);
 });
+
+// ---------- Roadmap: critérios de aceite ----------
+
+test("parcelas: R$ 100,00 em 3 vezes soma exatamente R$ 100,00 (sobra de centavos na primeira)", async () => {
+  const { splitInstallments } = await import("../src/lib/money");
+  const parts = splitInstallments(10000, 3);
+  assert.deepEqual(parts, [3334, 3333, 3333]);
+  assert.equal(parts.reduce((s, v) => s + v, 0), 10000);
+});
+
+test("cartão: compra antes e no dia do fechamento caem em faturas diferentes", async () => {
+  const { invoiceMonthFor } = await import("../src/lib/cards");
+  assert.equal(invoiceMonthFor("2027-01-04", 5, 10), "2027-01");
+  assert.equal(invoiceMonthFor("2027-01-05", 5, 10), "2027-02");
+  // Vencimento em dia menor que o fechamento: vence no mês seguinte ao fechamento.
+  assert.equal(invoiceMonthFor("2027-01-20", 25, 3), "2027-02");
+});
+
+test("recorrência: dia 31, fevereiro, ano bissexto, trimestral e semestral", async () => {
+  const { occurrencesBetween } = await import("../src/lib/recurrence");
+  assert.deepEqual(occurrencesBetween("2027-01-31", "monthly", null, "2027-04-30"), ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]);
+  assert.deepEqual(occurrencesBetween("2028-01-31", "monthly", "2028-01-31", "2028-02-29"), ["2028-02-29"]);
+  assert.deepEqual(occurrencesBetween("2027-01-15", "quarterly", null, "2027-12-31"), ["2027-01-15", "2027-04-15", "2027-07-15", "2027-10-15"]);
+  assert.deepEqual(occurrencesBetween("2027-02-10", "semiannual", null, "2028-02-28"), ["2027-02-10", "2027-08-10", "2028-02-10"]);
+  // Reexecutar a partir da última gerada não repete nada.
+  assert.deepEqual(occurrencesBetween("2027-01-31", "monthly", "2027-04-30", "2027-04-30"), []);
+});
+
+test("saldo livre: cada compromisso entra uma vez e o déficit aparece", async () => {
+  const { freeBalance } = await import("../src/lib/freeBalance");
+  const f = freeBalance({
+    today: "2027-01-10", cash: 500000, monthEnd: "2027-01-31", reserved: 50000,
+    commitments: [
+      { date: "2027-01-08", amount: 30000, label: "Luz (atrasada)", kind: "bill" },
+      { date: "2027-01-12", amount: 120000, label: "Fatura Cartão", kind: "invoice" },
+      { date: "2027-01-25", amount: 90000, label: "Aluguel", kind: "bill" },
+    ],
+    expectedIncome: [{ date: "2027-01-20", amount: 400000, label: "Salário" }],
+  });
+  assert.equal(f.until, "2027-01-19");
+  assert.equal(f.dueTotal, 150000); // luz + fatura; o aluguel vence depois do salário
+  assert.equal(f.overdue, 30000);
+  assert.equal(f.free, 500000 - 150000 - 50000);
+  assert.equal(f.days, 10);
+  assert.equal(f.perDay, 30000);
+  assert.equal(f.endOfMonth, 500000 + 400000 - 240000);
+  const deficit = freeBalance({ today: "2027-01-10", cash: 10000, monthEnd: "2027-01-31", reserved: 0, expectedIncome: [], commitments: [{ date: "2027-01-15", amount: 25000, label: "Conta", kind: "bill" }] });
+  assert.equal(deficit.free, -15000);
+  assert.equal(deficit.perDay, 0);
+  assert.equal(deficit.until, "2027-01-31");
+});
+
+test("cenários: Price, parcelas sem perder centavos e comparação que reproduz saldo inicial + entradas − saídas", async () => {
+  const { pricePayment, financingCost, itemDeltas, compareScenario, hoursOfWork } = await import("../src/lib/scenarios");
+  assert.equal(pricePayment(1000000, 0, 10), 100000);
+  // R$ 10.000 a 2% ao mês em 12 vezes: parcela de R$ 945,60.
+  assert.equal(pricePayment(1000000, 200, 12), 94560);
+  assert.equal(financingCost(1000000, 200, 12).interest, 94560 * 12 - 1000000);
+  const months = ["2027-01", "2027-02", "2027-03", "2027-04"];
+  const inst = itemDeltas({ kind: "installments", label: "x", total: 10000, n: 3, start: "2027-02" }, months);
+  assert.deepEqual([...inst.values()], [-3334, -3333, -3333]);
+  assert.equal([...inst.values()].reduce((s, v) => s + v, 0), -10000);
+  const monthly = itemDeltas({ kind: "monthly", label: "x", amount: -5000, start: "2027-02", months: 2 }, months);
+  assert.deepEqual([...monthly.entries()], [["2027-02", -5000], ["2027-03", -5000]]);
+  const base = months.map((month) => ({ month, result: 20000, income: 100000 }));
+  const c = compareScenario(base, [
+    { kind: "once", label: "viagem", amount: -70000, month: "2027-02" },
+    { kind: "monthly", label: "aumento", amount: 10000, start: "2027-03", months: null },
+  ], 30000);
+  assert.deepEqual(c.months.map((m) => m.baseBalance), [50000, 70000, 90000, 110000]);
+  assert.deepEqual(c.months.map((m) => m.simulatedBalance), [50000, 0, 30000, 60000]);
+  assert.equal(c.totalImpact, -50000);
+  assert.equal(c.months[3].simulatedBalance, 30000 + 4 * 20000 + c.totalImpact);
+  assert.deepEqual(c.minSimulated, { month: "2027-02", balance: 0 });
+  assert.equal(c.firstDeficit, null);
+  assert.equal(c.months[1].commitment, 0.7);
+  // O cenário não mexe na base.
+  assert.deepEqual(base.map((b) => b.result), [20000, 20000, 20000, 20000]);
+  assert.equal(compareScenario(base, [{ kind: "once", label: "x", amount: -60000, month: "2027-01" }], 30000).firstDeficit, "2027-01");
+  assert.equal(hoursOfWork(50000, 800000, 160), 10);
+  assert.equal(hoursOfWork(50000, 0, 160), null);
+});
+
+test("alertas: dobro só quando há lançamento digitado, assinatura candidata, parcela terminando e dispensa", async () => {
+  const { buildInsights } = await import("../src/lib/insights");
+  let n = 0;
+  const tx = (o: Partial<import("../src/lib/insights").InsightTx>) => ({
+    id: `t${++n}`, accountId: "a", type: "expense" as const, amount: 1000, date: "2026-12-05", description: "Loja", categoryId: null,
+    categoryName: null, fixed: false, recurrenceId: null, installmentNumber: null, installmentTotal: null, imported: true, ...o,
+  });
+  const projection = { months: [], assumptions: { otherIncome: 0, fixedCosts: 0, variable: 0, baseMonths: [], skipped: [] } };
+  const rows = [
+    // Duas compras iguais vindas do banco: legítimas, sem alerta.
+    tx({ description: "Padaria", amount: 1500 }), tx({ description: "Padaria", amount: 1500 }),
+    // Uma digitada e uma importada iguais: alerta.
+    tx({ description: "Farmácia", amount: 4200, imported: false }), tx({ description: "Farmácia", amount: 4200 }),
+    // Cobrança mensal parecida em 3 dos últimos 4 meses, sem marca de custo fixo.
+    tx({ description: "Academia X", amount: 9990, date: "2026-09-10" }), tx({ description: "Academia X", amount: 9990, date: "2026-10-10" }), tx({ description: "Academia X", amount: 10490, date: "2026-11-10" }),
+    // Custo fixo que subiu.
+    tx({ description: "Streaming", amount: 3990, fixed: true, date: "2026-10-03" }), tx({ description: "Streaming", amount: 3990, fixed: true, date: "2026-11-03" }), tx({ description: "Streaming", amount: 4490, fixed: true, date: "2026-12-03" }),
+  ];
+  const plans = [{ description: "Geladeira", accountName: "Cartão", amount: 30000, total: 10, remaining: 1, lastMonth: "2027-01", freeFrom: "2027-02" }];
+  const input = { today: "2026-12-12", rows, bills: [], projection, plans };
+  const all = buildInsights(input);
+  const keys = all.map((i) => i.key.split(":")[0]).sort();
+  assert.deepEqual(keys, ["dup", "end", "fix", "sub"]);
+  assert.match(all.find((i) => i.key.startsWith("dup"))!.title, /Farmácia/);
+  assert.match(all.find((i) => i.key.startsWith("fix"))!.title, /subiu R\$\s5,00/);
+  const dismissed = new Set([all.find((i) => i.key.startsWith("sub"))!.key]);
+  assert.equal(buildInsights(input, dismissed).some((i) => i.key.startsWith("sub")), false);
+});
+
+test("alertas: categoria acima da média exige três meses de base e contas concentradas exigem volume", async () => {
+  const { buildInsights } = await import("../src/lib/insights");
+  let n = 0;
+  const tx = (date: string, amount: number) => ({
+    id: `c${++n}`, accountId: "a", type: "expense" as const, amount, date, description: `Compra ${n}`, categoryId: "lazer",
+    categoryName: "Lazer", fixed: false, recurrenceId: null, installmentNumber: null, installmentTotal: null, imported: true,
+  });
+  const projection = { months: [], assumptions: { otherIncome: 0, fixedCosts: 0, variable: 0, baseMonths: [], skipped: [] } };
+  const full = [tx("2026-08-10", 20000), tx("2026-09-10", 20000), tx("2026-10-10", 20000), tx("2026-11-10", 50000)];
+  const hit = buildInsights({ today: "2026-12-12", rows: full, bills: [], projection, plans: [] });
+  assert.equal(hit.length, 1);
+  assert.match(hit[0].title, /Lazer: R\$\s500,00 em Nov\/26, 150% acima/);
+  // Sem um dos três meses de base não há amostra suficiente.
+  assert.equal(buildInsights({ today: "2026-12-12", rows: full.slice(1), bills: [], projection, plans: [] }).length, 0);
+  const bills = ["2026-12-20", "2026-12-20", "2026-12-21", "2027-01-05"].map((date) => ({ date, amount: 10000, description: "Conta" }));
+  const conc = buildInsights({ today: "2026-12-12", rows: [], bills, projection, plans: [] });
+  assert.equal(conc.length, 1);
+  assert.match(conc[0].title, /3 contas vencem juntas a partir de 20\/12\/2026/);
+});
+
+test("indicadores: fórmulas, denominador zero e dados ausentes", async () => {
+  const { indicators } = await import("../src/lib/indicators");
+  const m = (month: string, income: number, fixed: number, temporary: number, variable: number) => ({ month, income, fixed, temporary, variable, result: income - fixed - temporary - variable, savingsRate: null });
+  const base = [m("2026-10", 1000000, 300000, 100000, 400000), m("2026-11", 1000000, 300000, 100000, 400000)];
+  const list = indicators({ base, oldest: m("2026-06", 900000, 250000, 0, 0), cash: 1000000, invested: 600000, assets: 5000000, debts: 3300000 });
+  const get = (k: string) => list.find((i) => i.key === k)!.value;
+  assert.equal(get("cost"), 800000);
+  assert.equal(get("savings"), 0.2);
+  assert.equal(get("commitment"), 0.4);
+  assert.equal(get("installments"), 0.1);
+  assert.equal(get("runway"), 2);
+  assert.equal(get("debt"), 0.5);
+  assert.equal(get("debtIncome"), 3.3);
+  assert.equal(Math.round((get("fixedChange") as number) * 100), 20);
+  const empty = indicators({ base: [], oldest: null, cash: 0, invested: 0, assets: 0, debts: 0 });
+  assert.ok(empty.every((i) => i.value === null && i.missing));
+});

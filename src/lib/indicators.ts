@@ -1,3 +1,4 @@
+import { formatMonth } from "@/lib/dates";
 import type { MonthBreakdown } from "./planning";
 
 export type Indicator = {
@@ -56,6 +57,6 @@ export function indicators(i: IndicatorInput): Indicator[] {
     { key: "fixedChange", label: "Variação dos custos fixos", unit: "percent",
       value: latest && i.oldest && i.oldest.month !== latest.month && i.oldest.fixed > 0 ? latest.fixed / i.oldest.fixed - 1 : null,
       missing: "Precisa de pelo menos dois meses completos com custos fixos.",
-      formula: latest && i.oldest ? `Custos fixos de ${latest.month} comparados com ${i.oldest.month}. Mede aumento de gasto, não de preço.` : "Custos fixos do mês mais recente comparados com o mais antigo disponível." },
+      formula: latest && i.oldest ? `Custos fixos de ${formatMonth(latest.month, true)} comparados com ${formatMonth(i.oldest.month, true)}. Mede aumento de gasto, não de preço.` : "Custos fixos do mês mais recente comparados com o mais antigo disponível." },
   ];
 }

@@ -117,15 +117,15 @@ export function ScenarioManager({ scenarios, base, startBalance }: { scenarios: 
                   {s.items.map((it, i) => {
                     const fin = it.kind === "financing" ? financingCost(Math.max(0, it.principal - it.down), it.rateBpsMonth, it.n) : null;
                     return (
-                      <li key={i} className="flex items-center justify-between gap-3 py-2">
-                        <span className="min-w-0">
+                      <li key={i} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                        <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
                           <span className="block truncate font-medium">{it.label}</span>
                           <span className="text-xs text-muted">
                             {describeItem(it)} · a partir de {formatMonth(it.kind === "once" ? it.month : it.start, true)}
                             {fin && it.kind === "financing" && ` · total pago ${formatMoney(fin.total + it.down)}, sendo ${formatMoney(fin.interest)} de juros`}
                           </span>
                         </span>
-                        <span className="flex shrink-0 items-center gap-2">
+                        <span className="flex w-full items-center justify-between gap-2 sm:w-auto sm:shrink-0">
                           <span className="tabular-nums">{itemAmount(it)}</span>
                           <button type="button" className="btn btn-sm" aria-label={`Remover ${it.label}`} disabled={busy} onClick={() => start(() => removeScenarioItem(s.id, i))}>✕</button>
                         </span>

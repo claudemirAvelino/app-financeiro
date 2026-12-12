@@ -2,9 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { transactions } from "@/db/schema";
+import { importBatches, transactions } from "@/db/schema";
+import { batchBodySchema, batchIssue, runBatch, type BatchOutput } from "@/lib/batch";
+import { activeClosing, closedMonthError } from "@/lib/closing";
+import { monthOf } from "@/lib/dates";
 import { requireUser } from "@/lib/auth";
 import { isUUID, ownedAccount } from "@/lib/guards";
 import { normalizeDescription, parseBankFile } from "@/lib/import";
@@ -123,6 +126,7 @@ export type ConfirmRow = { hash: string; date: string; description: string; amou
 export async function confirmImport(
   accountId: string,
   rows: ConfirmRow[],
+  fileName = "",
 ): Promise<{ error: string } | { imported: number; ignored: number }> {
   const user = await requireUser();
   const hid = user.householdId;
@@ -133,7 +137,7 @@ export async function confirmImport(
   const kindOf = new Map((await getCategories(hid)).map((c) => [c.id, c.kind]));
   const isCard = account.type === "credit_card";
 
-  const values = [];
+  const values: (typeof transactions.$inferInsert)[] = [];
   for (const r of rows) {
     if (
       typeof r?.hash !== "string" || !/^[0-9a-f]{40}$/.test(r.hash) ||
@@ -158,11 +162,88 @@ export async function confirmImport(
       createdBy: user.id,
     });
   }
-  const inserted = await db
-    .insert(transactions)
-    .values(values)
-    .onConflictDoNothing({ target: [transactions.householdId, transactions.importHash] })
-    .returning({ id: transactions.id });
+  const closed = await closedMonthError(hid, ...new Set(values.map((v) => v.date)));
+  if (closed) return { error: closed };
+  const imported = await db.transaction(async (tx) => {
+    const [batch] = await tx
+      .insert(importBatches)
+      .values({ householdId: hid, userId: user.id, source: "file", label: `${account.name}${fileName ? ` · ${fileName.slice(0, 80)}` : ""}`, count: 0 })
+      .returning({ id: importBatches.id });
+    const inserted = await tx
+      .insert(transactions)
+      .values(values.map((v) => ({ ...v, importBatchId: batch.id })))
+      .onConflictDoNothing({ target: [transactions.householdId, transactions.importHash] })
+      .returning({ id: transactions.id });
+    // Importação que não trouxe nada novo não entra no histórico.
+    if (inserted.length === 0) await tx.delete(importBatches).where(eq(importBatches.id, batch.id));
+    else await tx.update(importBatches).set({ count: inserted.length }).where(eq(importBatches.id, batch.id));
+    return inserted.length;
+  });
   revalidatePath("/", "layout");
-  return { imported: inserted.length, ignored: values.length - inserted.length };
+  return { imported, ignored: values.length - imported };
+}
+
+export type JsonImportResult = { error: string } | { dryRun: boolean; result: BatchOutput };
+
+/**
+ * JSON colado na tela (em geral produzido por um assistente), validado pelo mesmo esquema da API
+ * em lote. Com `dryRun` só confere e mostra o que aconteceria.
+ */
+export async function importJson(text: string, dryRun: boolean): Promise<JsonImportResult> {
+  const user = await requireUser();
+  if (typeof text !== "string" || !text.trim()) return { error: "Cole o JSON." };
+  if (text.length > 1_000_000) return { error: "JSON grande demais (máximo 1 MB)." };
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { error: "O texto não é um JSON válido." };
+  }
+  // Aceita também uma lista solta de lançamentos.
+  const body = batchBodySchema.safeParse(Array.isArray(json) ? { transactions: json } : json);
+  if (!body.success) return { error: batchIssue(body.error) };
+  const total = body.data.accounts.length + body.data.categories.length + body.data.rules.length + body.data.transactions.length;
+  if (total === 0) return { error: "O JSON não tem contas, categorias, regras nem lançamentos (use as chaves accounts, categories, rules, transactions)." };
+  if (dryRun) return { dryRun: true, result: await runBatch(user.householdId, user.id, body.data, { dryRun: true }) };
+  const [batch] = await db
+    .insert(importBatches)
+    .values({ householdId: user.householdId, userId: user.id, source: "json", label: "JSON colado", count: 0 })
+    .returning({ id: importBatches.id });
+  const result = await runBatch(user.householdId, user.id, body.data, { importBatchId: batch.id });
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(transactions)
+    .where(and(eq(transactions.householdId, user.householdId), eq(transactions.importBatchId, batch.id)));
+  if (n === 0) await db.delete(importBatches).where(eq(importBatches.id, batch.id));
+  else await db.update(importBatches).set({ count: n }).where(eq(importBatches.id, batch.id));
+  revalidatePath("/", "layout");
+  return { dryRun: false, result };
+}
+
+/**
+ * Desfaz uma importação: apaga só os lançamentos que ela criou e que ninguém editou depois.
+ * Os editados e os de mês fechado ficam, e o resultado diz quantos.
+ */
+export async function undoImport(id: string): Promise<{ error: string } | { removed: number; kept: number }> {
+  const user = await requireUser();
+  const hid = user.householdId;
+  if (!isUUID(id)) return { error: "Importação inválida." };
+  const [batch] = await db.select().from(importBatches).where(and(eq(importBatches.id, id), eq(importBatches.householdId, hid)));
+  if (!batch) return { error: "Importação não encontrada." };
+  if (batch.undoneAt) return { error: "Esta importação já foi desfeita." };
+  const rows = await db
+    .select({ id: transactions.id, date: transactions.date, updatedAt: transactions.updatedAt })
+    .from(transactions)
+    .where(and(eq(transactions.householdId, hid), eq(transactions.importBatchId, id)));
+  const closedMonths = new Set<string>();
+  for (const m of new Set(rows.map((r) => monthOf(r.date)))) if (await activeClosing(hid, m)) closedMonths.add(m);
+  const removable = rows.filter((r) => r.updatedAt === null && !closedMonths.has(monthOf(r.date))).map((r) => r.id);
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < removable.length; i += 500) {
+      await tx.delete(transactions).where(and(eq(transactions.householdId, hid), isNull(transactions.updatedAt), inArray(transactions.id, removable.slice(i, i + 500))));
+    }
+    await tx.update(importBatches).set({ undoneAt: new Date(), undoneCount: removable.length }).where(eq(importBatches.id, id));
+  });
+  revalidatePath("/", "layout");
+  return { removed: removable.length, kept: rows.length - removable.length };
 }

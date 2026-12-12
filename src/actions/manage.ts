@@ -9,8 +9,9 @@ import { hashApiKey } from "@/lib/apiAuth";
 import { requireUser } from "@/lib/auth";
 import { isUUID, ownedCategory } from "@/lib/guards";
 import { parseMoney } from "@/lib/money";
+import { restoreBackup } from "@/lib/backup";
 import { snapshotBalances } from "@/lib/wealth";
-import { isISODate } from "@/lib/dates";
+import { isISODate, todayISO } from "@/lib/dates";
 import type { FormState } from "./auth";
 
 function str(fd: FormData, key: string): string {
@@ -60,7 +61,18 @@ export async function saveAccount(_: FormState, fd: FormData): Promise<FormState
         .where(and(eq(transactions.householdId, user.householdId), eq(transactions.paid, true), sql`(${transactions.accountId} = ${id} or ${transactions.toAccountId} = ${id})`));
       net = Number(row.net);
     }
-    values = { name, type, initialBalance: (type === "loan" ? -value : value) - net, closingDay: null, dueDay: null, creditLimit: null };
+    const purchase = str(fd, "purchaseValue") ? parseMoney(str(fd, "purchaseValue")) : null;
+    if (str(fd, "purchaseValue") && (purchase === null || purchase < 0)) return { error: "Valor de compra inválido." };
+    const purchasedOn = str(fd, "purchasedOn") || null;
+    const warrantyUntil = str(fd, "warrantyUntil") || null;
+    if ((purchasedOn && !isISODate(purchasedOn)) || (warrantyUntil && !isISODate(warrantyUntil))) return { error: "Data inválida." };
+    values = {
+      name, type, initialBalance: (type === "loan" ? -value : value) - net, closingDay: null, dueDay: null, creditLimit: null,
+      purchaseValue: type === "asset" ? purchase : null, purchasedOn: type === "asset" ? purchasedOn : null,
+      warrantyUntil: type === "asset" ? warrantyUntil : null, notes: str(fd, "notes").slice(0, 2000) || null,
+      // Data da estimativa: hoje, sempre que o valor é informado à mão.
+      valuedOn: todayISO(),
+    };
   } else {
     const initial = str(fd, "initialBalance") ? parseMoney(str(fd, "initialBalance")) : 0;
     if (initial === null) return { error: "Saldo inicial inválido." };
@@ -245,13 +257,17 @@ export async function renameHousehold(_: FormState, fd: FormData): Promise<FormS
 // ---------- Chaves de acesso (API) ----------
 
 /** Cria uma chave; o valor só é devolvido aqui, uma única vez. */
-export async function createApiKey(name: string): Promise<{ error: string } | { key: string }> {
+export async function createApiKey(name: string, opts: { write?: boolean; days?: number | null } = {}): Promise<{ error: string } | { key: string }> {
   const user = await requireUser();
   const label = name.trim().slice(0, 60);
   if (!label) return { error: "Dê um nome para a chave." };
+  const days = opts.days ?? null;
+  if (days !== null && (!Number.isInteger(days) || days < 1 || days > 3650)) return { error: "Validade inválida." };
   const key = `fin_${randomBytes(32).toString("base64url")}`;
   await db.insert(apiKeys).values({
     householdId: user.householdId, userId: user.id, name: label, keyHash: hashApiKey(key),
+    scopes: opts.write === false ? "read" : "read,write",
+    expiresAt: days ? new Date(Date.now() + days * 86400_000) : null,
   });
   revalidatePath("/ajustes");
   return { key };
@@ -262,4 +278,23 @@ export async function deleteApiKey(id: string): Promise<void> {
   if (!isUUID(id)) return;
   await db.delete(apiKeys).where(and(eq(apiKeys.id, id), eq(apiKeys.householdId, user.householdId)));
   revalidatePath("/ajustes");
+}
+
+// ---------- Cópia de segurança ----------
+
+export async function restoreFromBackup(fd: FormData): Promise<{ error: string } | { accounts: number; transactions: number }> {
+  const user = await requireUser();
+  const file = fd.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Selecione o arquivo da cópia." };
+  if (file.size > 4 * 1024 * 1024) return { error: "Arquivo grande demais (máximo 4 MB)." };
+  let data: unknown;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    return { error: "O arquivo não é um JSON válido." };
+  }
+  const result = await restoreBackup(user.householdId, user.id, data);
+  if ("error" in result) return result;
+  revalidatePath("/", "layout");
+  return { accounts: result.restored.accounts, transactions: result.restored.transactions };
 }

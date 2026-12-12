@@ -1,11 +1,10 @@
+import { freeBalanceData } from "@/lib/overview";
 import { eq, asc } from "drizzle-orm";
 import { db } from "@/db";
 import { households, scenarios } from "@/db/schema";
-import { isCashType } from "@/lib/accountTypes";
 import { requireUser } from "@/lib/auth";
 import { formatMonth } from "@/lib/dates";
 import { planning } from "@/lib/planningData";
-import { getAccounts } from "@/lib/queries";
 import { compareScenario } from "@/lib/scenarios";
 import { QuickSimulator, ScenarioManager } from "@/components/Scenarios";
 import { Money } from "@/components/ui";
@@ -17,13 +16,13 @@ const td = "px-3 py-2 text-right";
 
 export default async function SimulationsPage() {
   const user = await requireUser();
-  const [plan, accounts, list, [household]] = await Promise.all([
+  const [plan, free, list, [household]] = await Promise.all([
     planning(user.householdId, { horizon: 24 }),
-    getAccounts(user.householdId),
+    freeBalanceData(user.householdId),
     db.select().from(scenarios).where(eq(scenarios.householdId, user.householdId)).orderBy(asc(scenarios.createdAt)),
     db.select({ workHours: households.workHours }).from(households).where(eq(households.id, user.householdId)),
   ]);
-  const startBalance = accounts.filter((a) => !a.archived && isCashType(a.type)).reduce((s, a) => s + a.balance, 0);
+  const startBalance = free.endOfMonth;
   const base = plan.projection.months.map((m) => ({ month: m.month, result: m.result, income: m.income }));
   const active = list.filter((s) => s.active);
   const cmp = compareScenario(base, active.flatMap((s) => s.items), startBalance);

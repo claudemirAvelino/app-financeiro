@@ -1,9 +1,9 @@
+import { freeBalanceData } from "@/lib/overview";
 import { requireUser } from "@/lib/auth";
 import { planning } from "@/lib/planningData";
 import { addMonthsToMonth, formatMonth } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 import Link from "next/link";
-import { isCashType } from "@/lib/accountTypes";
 import { getAccounts } from "@/lib/queries";
 import { Empty, Money } from "@/components/ui";
 
@@ -21,12 +21,14 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const horizon = HORIZONS.includes(Number(sp.h)) ? Number(sp.h) : 12;
   const view = VIEWS.find((x) => x.v === sp.v) ?? VIEWS[0];
-  const [{ current, breakdown, projection, installments }, accounts] = await Promise.all([
+  const [{ current, breakdown, projection, installments }, accounts, free] = await Promise.all([
     planning(user.householdId, { horizon }),
     getAccounts(user.householdId),
+    freeBalanceData(user.householdId),
   ]);
   const active = accounts.filter((x) => !x.archived);
-  const startBalance = active.filter((x) => isCashType(x.type)).reduce((s, x) => s + x.balance, 0);
+  // A projeção começa no mês que vem, então parte do saldo previsto para o fim deste mês.
+  const startBalance = free.endOfMonth;
   const loans = active.filter((x) => x.type === "loan" && x.balance < 0);
   // Agrupa os meses da projeção em trimestres, semestres ou anos; o saldo é o do último mês do grupo.
   const periods = Array.from({ length: Math.ceil(projection.months.length / view.size) }, (_, i) => {
@@ -127,7 +129,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
           </div>
         </div>
         <p className="mb-2 text-xs text-muted">
-          Parte de {formatMoney(startBalance)}, o saldo em contas hoje. <b>Confirmado</b> é o que está cadastrado: contas fixas
+          Parte de {formatMoney(startBalance)}, o saldo previsto para o fim deste mês (o de hoje, menos o que ainda vence e mais o que ainda entra). <b>Confirmado</b> é o que está cadastrado: contas fixas
           pelo calendário e parcelas pelo que falta de cada parcelamento. <b>Estimado</b> é a média de{" "}
           {a.baseMonths.length ? a.baseMonths.map((m) => formatMonth(m, true)).join(", ") : "meses anteriores (ainda sem mês completo)"}: outras receitas{" "}
           {formatMoney(a.otherIncome)}, custos fixos no cartão e no débito {formatMoney(a.fixedCosts)} e gastos variáveis{" "}
@@ -168,7 +170,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
           </table>
         </div>
         <p className="mt-2 text-xs text-muted">
-          Saldo no fim = saldo de hoje + sobras até o período. É uma estimativa: não prevê reajustes, 13º, impostos anuais nem
+          Saldo no fim = saldo previsto para o fim deste mês + sobras até o período. É uma estimativa: não prevê reajustes, 13º, impostos anuais nem
           compras novas, e conta cada gasto no mês em que acontece (a fatura do cartão é paga no mês seguinte). Para testar
           hipóteses sem mexer nos lançamentos, use <Link href="/planejamento/simulacoes" className="font-medium text-primary">Simulações</Link>.
         </p>

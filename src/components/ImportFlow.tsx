@@ -15,6 +15,7 @@ export function ImportFlow() {
   const [accountId, setAccountId] = useState(usable[0]?.id ?? "");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [skipped, setSkipped] = useState(0);
+  const [fileName, setFileName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ imported: number; ignored: number } | null>(null);
   const [pending, start] = useTransition();
@@ -24,6 +25,8 @@ export function ImportFlow() {
   function upload(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    const file = fd.get("file");
+    setFileName(file instanceof File ? file.name : "");
     setError(null);
     setDone(null);
     start(async () => {
@@ -45,6 +48,7 @@ export function ImportFlow() {
       const result = await confirmImport(
         accountId,
         selected.map(({ hash, date, description, amount, categoryId }) => ({ hash, date, description, amount, categoryId })),
+        fileName,
       );
       if ("error" in result) {
         setError(result.error);

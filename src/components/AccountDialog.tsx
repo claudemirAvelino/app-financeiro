@@ -20,6 +20,10 @@ export type AccountInitial = {
   /** Saldo atual (para investimento, bem e dívida o formulário edita o valor de hoje). */
   balance?: number;
   pluggyAccountId?: string | null;
+  purchaseValue?: number | null;
+  purchasedOn?: string | null;
+  warrantyUntil?: string | null;
+  notes?: string | null;
 };
 
 export function AccountButton({
@@ -99,6 +103,26 @@ function AccountDialog({ initial, onClose }: { initial: AccountInitial; onClose:
                 ? "Esta conta vem do banco: o valor é atualizado a cada sincronização."
                 : "Atualize quando o valor mudar; o histórico do patrimônio guarda a evolução."}
             </p>
+            {type === "asset" && (
+              <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="label" htmlFor="acc-purchase">Valor de compra (R$)</label>
+                  <input id="acc-purchase" name="purchaseValue" className="input" inputMode="decimal" defaultValue={initial.purchaseValue ? centsToInput(initial.purchaseValue) : ""} placeholder="0,00" />
+                </div>
+                <div>
+                  <label className="label" htmlFor="acc-purchased">Comprado em</label>
+                  <input id="acc-purchased" name="purchasedOn" type="date" className="input" defaultValue={initial.purchasedOn ?? ""} />
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="label" htmlFor="acc-warranty">Garantia até</label>
+                  <input id="acc-warranty" name="warrantyUntil" type="date" className="input" defaultValue={initial.warrantyUntil ?? ""} />
+                </div>
+              </div>
+            )}
+            <div className="mt-3">
+              <label className="label" htmlFor="acc-notes">{type === "asset" ? "Nota fiscal, manutenções e anotações" : "Anotações"}</label>
+              <textarea id="acc-notes" name="notes" rows={2} maxLength={2000} className="input py-2" defaultValue={initial.notes ?? ""} />
+            </div>
           </div>
         ) : (
           <div>
