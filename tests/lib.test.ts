@@ -609,6 +609,9 @@ test("matchesPattern acha o pagador sem ligar para acento, caixa e pontuação",
   assert.ok(!matchesPattern("Transferência Recebida|Claudemir Avelino", "JR SISTEMAS"));
   assert.ok(!matchesPattern("qualquer coisa", "jr"));
   assert.ok(!matchesPattern("qualquer coisa", null));
+  // A mesma loja escrita junta ou separada.
+  assert.ok(matchesPattern("MP *AGROPETSHOPVI OSASCO BRA", "AGRO PET SHOP"));
+  assert.ok(matchesPattern("AGRO PET SHOP VILA NOV JOINVILLE BRA", "agropetshop"));
 });
 
 test("remainingInParts: abate o recebido e encerra com diferença de arredondamento", () => {

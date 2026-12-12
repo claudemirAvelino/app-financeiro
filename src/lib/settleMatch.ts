@@ -29,8 +29,9 @@ const norm = (s: string) =>
 
 /** O lançamento do banco é do pagador/recebedor indicado? (sem acento, maiúscula ou pontuação) */
 export function matchesPattern(description: string, pattern: string | null): boolean {
-  const p = pattern ? norm(pattern) : "";
-  return p.length >= 3 && norm(description).includes(p);
+  // Sem espaços dos dois lados: "AGRO PET SHOP" e "MP *AGROPETSHOPVI" são a mesma loja.
+  const p = pattern ? norm(pattern).replace(/ /g, "") : "";
+  return p.length >= 3 && norm(description).replace(/ /g, "").includes(p);
 }
 
 /**

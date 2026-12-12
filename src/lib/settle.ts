@@ -102,8 +102,12 @@ export async function settleInParts(householdId: string): Promise<number> {
     for (const p of pending) {
       const month = monthOf(p.date);
       const rows = await db
-        .select({ id: transactions.id, amount: transactions.amount, description: transactions.description, recurrenceId: transactions.recurrenceId, categoryId: transactions.categoryId, notes: transactions.notes })
+        .select({
+          id: transactions.id, amount: transactions.amount, description: transactions.description, recurrenceId: transactions.recurrenceId,
+          categoryId: transactions.categoryId, notes: transactions.notes, accountType: accounts.type,
+        })
         .from(transactions)
+        .innerJoin(accounts, eq(accounts.id, transactions.accountId))
         .where(
           and(
             eq(transactions.householdId, householdId),
@@ -115,23 +119,33 @@ export async function settleInParts(householdId: string): Promise<number> {
             or(eq(transactions.recurrenceId, r.id), and(isNull(transactions.recurrenceId), eq(transactions.bill, false))),
           ),
         );
-      const parts = rows.filter((x) => x.recurrenceId === r.id || matchesPattern(x.description, r.matchPattern));
-      const fresh = parts.filter((x) => x.recurrenceId !== r.id);
-      const received = parts.reduce((s, x) => s + x.amount, 0);
-      const left = remainingInParts(r.amount, received);
-      if (fresh.length === 0 && left === p.amount) continue;
+      const linked = rows.filter((x) => x.recurrenceId === r.id);
+      const fresh = rows.filter((x) => x.recurrenceId === null && matchesPattern(x.description, r.matchPattern));
+      // Nada novo no extrato: a previsão fica como está (inclusive o valor informado à mão).
+      if (fresh.length === 0) continue;
+      const before = linked.reduce((s, x) => s + x.amount, 0);
+      const received = before + fresh.reduce((s, x) => s + x.amount, 0);
+      // Previsto do mês = o que ainda está na previsão + o que já tinha sido abatido.
+      const planned = p.amount + before;
+      // Conta a pagar (água, luz, pet shop): o pagamento achado quita a conta com o valor real.
+      // Renda: chega em partes e a previsão fica com o que falta.
+      const left = r.type === "expense" ? 0 : remainingInParts(planned, received);
       await db.transaction(async (tx) => {
         for (const x of fresh) {
           await tx
             .update(transactions)
-            .set({ recurrenceId: r.id, bill: true, categoryId: x.categoryId ?? r.categoryId, notes: x.notes ?? `Parte de: ${r.description}`.slice(0, 1000) })
+            .set({
+              recurrenceId: r.id, categoryId: x.categoryId ?? r.categoryId, notes: x.notes ?? `Parte de: ${r.description}`.slice(0, 1000),
+              // Compra no cartão continua sendo compra (entra pela fatura); em conta vira conta paga do checklist.
+              ...(CASH_TYPES.includes(x.accountType) ? { bill: true } : {}),
+            })
             .where(eq(transactions.id, x.id));
         }
         if (left === 0) await tx.delete(transactions).where(eq(transactions.id, p.id));
         else
           await tx
             .update(transactions)
-            .set({ amount: left, notes: received > 0 ? `Previsto ${formatMoney(r.amount)}; recebido ${formatMoney(received)} até agora.` : null })
+            .set({ amount: left, notes: `Previsto ${formatMoney(planned)}; recebido ${formatMoney(received)} até agora.` })
             .where(eq(transactions.id, p.id));
       });
       changed++;

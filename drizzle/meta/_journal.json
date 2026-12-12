@@ -92,6 +92,13 @@
       "when": 1797114123570,
       "tag": "0012_recurrence_match_pattern",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797118706424,
+      "tag": "0013_recurrence_variable",
+      "breakpoints": true
     }
   ]
 }

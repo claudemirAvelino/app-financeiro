@@ -3,6 +3,7 @@ import { addMonthsToMonth, daysInMonth, monthOf } from "./dates";
 import { invoiceDueDate, invoiceLeft } from "./cards";
 import { normalizeDescription } from "./import";
 import { parseInstallment } from "./planning";
+import { matchesPattern } from "./settleMatch";
 
 // Painel "Seu mês" da tela inicial: saldo de agora, renda, custo do mês (com o cartão pago um mês
 // depois), custo fixo mensal, parcelas e o saldo previsto para o fim do mês. Tudo em centavos.
@@ -31,6 +32,8 @@ export type MVRecurrence = {
   description: string;
   accountId: string;
   accountType: AccountType;
+  /** Texto do extrato que identifica o pagamento (conta fixa com baixa pelo extrato). */
+  matchPattern?: string | null;
 };
 
 export type MVInput = {
@@ -175,7 +178,9 @@ export function buildMonthView(i: MVInput) {
     (d) =>
       !markedSigs.has(`${d.accountId}|${d.sig}`) &&
       // Já coberto por uma conta fixa cadastrada na mesma conta com valor parecido (ex.: parcela do empréstimo).
-      !recExpenses.some((r) => r.accountId === d.accountId && near(r.amount, d.amount, 0.03)),
+      !recExpenses.some((r) => r.accountId === d.accountId && near(r.amount, d.amount, 0.03)) &&
+      // ...ou identificado pelo texto do extrato (ex.: internet que mudou de preço).
+      !recExpenses.some((r) => matchesPattern(d.label, r.matchPattern ?? null)),
   );
   for (const d of detected) {
     fixed.push({ label: d.label, amount: d.amount, where: "conta", kind: LOAN_RE.test(normalizeDescription(d.label)) ? "loan" : "bill", source: "histórico" });

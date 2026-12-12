@@ -111,7 +111,7 @@ export async function monthViewData(householdId: string, preloaded?: AccountWith
     db
       .select({
         type: recurrences.type, amount: recurrences.amount, frequency: recurrences.frequency, description: recurrences.description,
-        accountId: recurrences.accountId, accountType: accounts.type, endDate: recurrences.endDate,
+        accountId: recurrences.accountId, accountType: accounts.type, endDate: recurrences.endDate, matchPattern: recurrences.matchPattern,
       })
       .from(recurrences)
       .innerJoin(accounts, eq(accounts.id, recurrences.accountId))

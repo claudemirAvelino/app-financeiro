@@ -7,6 +7,7 @@ import { addMonthsToMonth, monthEnd, monthOf, monthStart, todayISO } from "./dat
 import { occurrencesBetween } from "./recurrence";
 import { invoiceMonthFor } from "./cards";
 import { CASH_TYPES } from "./accountTypes";
+import { settleInParts } from "./settle";
 
 export type AccountWithBalance = typeof accounts.$inferSelect & { balance: number };
 
@@ -94,6 +95,7 @@ export async function materializeRecurrences(householdId: string): Promise<void>
       );
     });
   }
+  if (pending.length > 0) await settleInParts(householdId);
 }
 
 export type TxFilters = {
@@ -115,6 +117,8 @@ export type TxFilters = {
    * e lançamentos do cartão (compras e estornos) das faturas que vencem no mês. Ignora from/to.
    */
   costMonth?: string;
+  /** Só lançamentos ligados a uma conta fixa (previsões e pagamentos que a quitaram). */
+  recurringOnly?: boolean;
 };
 
 const toAccount = alias(accounts, "to_account");
@@ -141,6 +145,7 @@ export async function listTransactions(householdId: string, f: TxFilters = {}) {
   if (f.q) conds.push(ilike(transactions.description, `%${f.q.replace(/[%_\\]/g, "\\$&")}%`));
   if (f.installmentsOnly) conds.push(sql`${transactions.installmentGroup} is not null`);
   if (f.billsOnly) conds.push(eq(transactions.bill, true));
+  if (f.recurringOnly) conds.push(sql`${transactions.recurrenceId} is not null`);
   if (f.centerId) conds.push(eq(transactions.centerId, f.centerId));
   if (f.invoice) {
     conds.push(eq(transactions.invoiceMonth, f.invoice.month));
@@ -316,6 +321,8 @@ export async function getRecurrences(householdId: string) {
       description: recurrences.description,
       paymentInfo: recurrences.paymentInfo,
       matchPattern: recurrences.matchPattern,
+      variable: recurrences.variable,
+      accountId: recurrences.accountId,
       frequency: recurrences.frequency,
       startDate: recurrences.startDate,
       endDate: recurrences.endDate,
