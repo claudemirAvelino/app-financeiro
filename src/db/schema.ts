@@ -154,6 +154,9 @@ export const recurrences = pgTable("recurrences", {
   endDate: date("end_date"),
   generatedUntil: date("generated_until"),
   active: boolean("active").notNull().default(true),
+  // Recebimento (ou pagamento) em partes: cada lançamento do banco cuja descrição contém este texto
+  // abate a previsão do mês até ela zerar (ex.: "JR SISTEMAS" para a renda que chega em vários Pix).
+  matchPattern: text("match_pattern"),
 });
 
 // Centro de custo (casa, cada veículo, cada animal…) ou projeto (reforma, viagem, compra grande).

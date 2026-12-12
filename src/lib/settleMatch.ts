@@ -24,3 +24,20 @@ export function pickSettlement<T extends Real>(planned: Planned, candidates: T[]
   return fits[0] ?? null;
 }
 
+const norm = (s: string) =>
+  s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** O lançamento do banco é do pagador/recebedor indicado? (sem acento, maiúscula ou pontuação) */
+export function matchesPattern(description: string, pattern: string | null): boolean {
+  const p = pattern ? norm(pattern) : "";
+  return p.length >= 3 && norm(description).includes(p);
+}
+
+/**
+ * Previsão que chega em partes (renda paga em vários Pix): quanto ainda falta do valor previsto do mês.
+ * Diferença de até 1% (mínimo R$ 1,00) é arredondamento e encerra a previsão.
+ */
+export function remainingInParts(planned: number, received: number): number {
+  const left = planned - received;
+  return left <= Math.max(100, Math.round(planned * 0.01)) ? 0 : left;
+}

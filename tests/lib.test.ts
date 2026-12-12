@@ -600,3 +600,20 @@ test("buildMonthView: parcelas futuras com descrição cortada e centavos difere
   assert.equal(v.installments.cardTotal, 4602);
   assert.equal(v.installments.cardAfter, 5 * 4602 + 3 * 10000);
 });
+
+import { matchesPattern, remainingInParts } from "../src/lib/settleMatch";
+
+test("matchesPattern acha o pagador sem ligar para acento, caixa e pontuação", () => {
+  assert.ok(matchesPattern("Transferência Recebida|JR SISTEMAS SOLUCOES LTDA", "jr sistemas"));
+  assert.ok(matchesPattern("PIX RECEBIDO JR-SISTEMAS", "JR SISTEMAS"));
+  assert.ok(!matchesPattern("Transferência Recebida|Claudemir Avelino", "JR SISTEMAS"));
+  assert.ok(!matchesPattern("qualquer coisa", "jr"));
+  assert.ok(!matchesPattern("qualquer coisa", null));
+});
+
+test("remainingInParts: abate o recebido e encerra com diferença de arredondamento", () => {
+  assert.equal(remainingInParts(2350000, 1050000), 1300000);
+  assert.equal(remainingInParts(2350000, 2350000), 0);
+  assert.equal(remainingInParts(2350000, 2340000), 0); // faltam R$ 100: menos de 1%
+  assert.equal(remainingInParts(2350000, 2600000), 0);
+});

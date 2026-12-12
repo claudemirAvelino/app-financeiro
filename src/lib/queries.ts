@@ -300,6 +300,7 @@ export async function getRecurrences(householdId: string) {
       amount: recurrences.amount,
       description: recurrences.description,
       paymentInfo: recurrences.paymentInfo,
+      matchPattern: recurrences.matchPattern,
       frequency: recurrences.frequency,
       startDate: recurrences.startDate,
       endDate: recurrences.endDate,

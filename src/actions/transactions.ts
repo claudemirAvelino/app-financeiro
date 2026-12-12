@@ -11,6 +11,7 @@ import { parseMoney } from "@/lib/money";
 import { addDays, isISODate, isMonth, todayISO } from "@/lib/dates";
 import { invoiceMonthFor } from "@/lib/cards";
 import { insertNewTransaction } from "@/lib/createTx";
+import { settleInParts } from "@/lib/settle";
 import type { FormState } from "./auth";
 
 function str(fd: FormData, key: string): string {
@@ -164,6 +165,8 @@ export async function saveRecurrence(_: FormState, fd: FormData): Promise<FormSt
   const description = str(fd, "description").slice(0, 200);
   if (!description) return { error: "Informe uma descrição." };
   const paymentInfo = str(fd, "paymentInfo").slice(0, 500) || null;
+  const matchPattern = str(fd, "matchPattern").slice(0, 60) || null;
+  if (matchPattern && matchPattern.replace(/[^\p{L}\p{N}]/gu, "").length < 3) return { error: "O texto do extrato precisa ter pelo menos 3 letras." };
   let categoryId: string | null = null;
   const cid = str(fd, "categoryId");
   if (cid) {
@@ -173,7 +176,7 @@ export async function saveRecurrence(_: FormState, fd: FormData): Promise<FormSt
   }
   const today = todayISO();
   await db.transaction(async (tx) => {
-    await tx.update(recurrences).set({ amount, description, paymentInfo, categoryId }).where(eq(recurrences.id, id));
+    await tx.update(recurrences).set({ amount, description, paymentInfo, categoryId, matchPattern }).where(eq(recurrences.id, id));
     await tx
       .update(transactions)
       .set({ amount, description, paymentInfo, categoryId })
@@ -184,6 +187,8 @@ export async function saveRecurrence(_: FormState, fd: FormData): Promise<FormSt
         ),
       );
   });
+  // Previsão em partes: abate na hora o que já chegou do banco no mês.
+  if (matchPattern) await settleInParts(hid);
   revalidatePath("/", "layout");
   return { ok: true };
 }

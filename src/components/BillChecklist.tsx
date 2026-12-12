@@ -110,6 +110,7 @@ export type RecurrenceRow = {
   categoryId: string | null;
   accountName: string;
   categoryName: string | null;
+  matchPattern: string | null;
 };
 
 export function RecurrenceList({ items }: { items: RecurrenceRow[] }) {
@@ -125,6 +126,7 @@ export function RecurrenceList({ items }: { items: RecurrenceRow[] }) {
                 {FREQUENCY_LABEL[r.frequency]} · {r.accountName}
                 {r.categoryName && ` · ${r.categoryName}`}
                 {r.paymentInfo && ` · ${r.paymentInfo}`}
+                {r.matchPattern && ` · baixa em partes: “${r.matchPattern}”`}
               </p>
             </div>
             <span className={`shrink-0 text-sm font-semibold tabular-nums ${r.type === "income" ? "text-income" : ""}`}>
@@ -167,6 +169,14 @@ function RecurrenceDialog({ item, onClose }: { item: RecurrenceRow; onClose: () 
         <div>
           <label className="label" htmlFor="rec-pay">Como pagar (chave Pix, boleto, débito automático…)</label>
           <textarea id="rec-pay" name="paymentInfo" rows={2} maxLength={500} className="input py-2" defaultValue={item.paymentInfo ?? ""} />
+        </div>
+        <div>
+          <label className="label" htmlFor="rec-match">{item.type === "income" ? "Recebe em partes? Texto que aparece no extrato" : "Paga em partes? Texto que aparece no extrato"}</label>
+          <input id="rec-match" name="matchPattern" className="input" defaultValue={item.matchPattern ?? ""} maxLength={60} placeholder="ex.: JR SISTEMAS" />
+          <p className="mt-1 text-xs text-muted">
+            Opcional. Cada lançamento do banco com esse texto na descrição abate o valor previsto do mês, mesmo vindo em
+            vários Pix. A previsão fica só com o que falta e some quando o valor é atingido.
+          </p>
         </div>
         <p className="text-xs text-muted">As mudanças valem para os próximos lançamentos ainda não pagos.</p>
         {error && <p role="alert" className="text-sm text-expense">{error}</p>}

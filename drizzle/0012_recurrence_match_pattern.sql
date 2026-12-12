@@ -1,0 +1,1 @@
+ALTER TABLE "recurrences" ADD COLUMN IF NOT EXISTS "match_pattern" text;
