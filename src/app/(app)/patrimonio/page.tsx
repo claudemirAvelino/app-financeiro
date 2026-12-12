@@ -50,6 +50,9 @@ function Group({
                 <p className="text-xs text-muted">
                   {ACCOUNT_TYPE_LABEL[a.type]}
                   {a.pluggyAccountId && " · atualizado pelo banco"}
+                  {a.rateLabel && ` · ${a.rateLabel}`}
+                  {a.installmentsLeft ? ` · faltam ${a.installmentsLeft} parcelas` : ""}
+                  {a.endsOn && ` · até ${formatMonth(a.endsOn.slice(0, 7), true)}`}
                 </p>
               </div>
               <Money cents={Math.abs(a.balance)} className="text-sm font-semibold" />
@@ -81,6 +84,8 @@ export default async function WealthPage() {
   const previous = history.length > 1 ? history[history.length - 2] : null;
   const change = previous ? now.net - previous.net : 0;
   const hasAssets = accounts.some((a) => a.type === "asset");
+  const costly = owed.filter((a) => a.rateBps).sort((a, b) => b.rateBps! - a.rateBps!)[0];
+  const yielding = accounts.filter((a) => a.type === "investment" && a.rateLabel && a.balance > 0).sort((a, b) => b.balance - a.balance)[0];
 
   return (
     <>
@@ -115,6 +120,13 @@ export default async function WealthPage() {
       <Group title="Dívidas" total={now.debts} items={owed} empty="Nenhuma dívida.">
         <AccountButton className="btn btn-sm" initial={{ type: "loan" }}>+ Dívida</AccountButton>
       </Group>
+      {costly && (
+        <p className="mt-3 rounded-xl border border-border bg-surface-2 p-3 text-sm">
+          Sua dívida mais cara é <b>{costly.name}</b>: {costly.rateLabel}, com {formatMoney(-costly.balance)} em aberto
+          {yielding ? <>. Seu maior investimento ({yielding.name}) rende {yielding.rateLabel}</> : ""}. Amortizar uma dívida
+          equivale a um rendimento garantido igual à taxa dela; compare as duas taxas antes de decidir onde colocar a sobra do mês.
+        </p>
+      )}
       <p className="mt-2 text-xs text-muted">
         No cartão, a dívida inclui as parcelas futuras já compradas. Em financiamentos, é o saldo devedor informado pelo banco.
       </p>

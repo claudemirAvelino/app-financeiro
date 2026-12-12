@@ -10,6 +10,7 @@ import { decodeBankFile, looksLikeInstallment } from "../src/lib/import";
 import { pickSettlement } from "../src/lib/settleMatch";
 import { pairOwnTransfers } from "../src/lib/ownTransfers";
 import { investmentMove, isCashType, netWorth } from "../src/lib/accountTypes";
+import { classifyExpense, installmentPlans, monthlyBreakdown, parseInstallment, project, type PlanRecurrence, type PlanTx } from "../src/lib/planning";
 
 test("parseMoney", () => {
   assert.equal(parseMoney("1.234,56"), 123456);
@@ -266,4 +267,63 @@ test("aplicação e resgate de investimento pelo texto do extrato", () => {
   assert.equal(investmentMove("resgate rdb"), "redeem");
   assert.equal(investmentMove("transferencia recebida|resgate"), null);
   assert.equal(investmentMove("pix enviado aplicacoes ltda"), null);
+});
+
+const ptxPlan = (o: Partial<PlanTx>): PlanTx => ({
+  id: Math.random().toString(36), accountId: "card", accountName: "Cartão", type: "expense", amount: 10000, date: "2026-12-05",
+  description: "Loja", categoryId: null, fixed: false, recurrenceId: null, installmentNumber: null, installmentTotal: null, ...o,
+});
+
+test("planejamento: classificação e sobra do mês", () => {
+  assert.deepEqual(parseInstallment(ptxPlan({ description: "ELETRICA ANDRA SAO PAULO BRA (2/6)" })), { n: 2, m: 6, base: "ELETRICA ANDRA SAO PAULO BRA" });
+  assert.equal(parseInstallment(ptxPlan({ description: "APPLE.COM/BILL" })), null);
+  assert.equal(classifyExpense(ptxPlan({ description: "YOUSE AUTO 03/10", fixed: true })), "fixed");
+  assert.equal(classifyExpense(ptxPlan({ description: "Loja 3/10" })), "temporary");
+  assert.equal(classifyExpense(ptxPlan({ recurrenceId: "r" })), "recurring");
+  const [m] = monthlyBreakdown([
+    ptxPlan({ type: "income", amount: 1000000 }),
+    ptxPlan({ fixed: true, amount: 200000 }),
+    ptxPlan({ description: "Loja 1/3", amount: 50000 }),
+    ptxPlan({ amount: 250000 }),
+    ptxPlan({ amount: 99999, date: "2026-11-30" }),
+  ], ["2026-12"]);
+  assert.deepEqual([m.income, m.fixed, m.temporary, m.variable, m.result], [1000000, 200000, 50000, 250000, 500000]);
+  assert.equal(m.savingsRate, 0.5);
+});
+
+test("planejamento: parcelas que faltam e mês de liberação", () => {
+  const rows = [
+    ptxPlan({ description: "Geladeira (4/6)", amount: 30000, date: "2026-11-10" }),
+    ptxPlan({ description: "Geladeira (5/6)", amount: 30000, date: "2026-12-10" }),
+    ptxPlan({ description: "Curso 12/12", amount: 20000, date: "2026-12-03" }),
+    ptxPlan({ description: "Antiga 2/9", amount: 5000, date: "2026-08-03" }), // sem parcela recente: ignora
+    ptxPlan({ description: "Seguro 03/10", amount: 28628, date: "2026-12-03", fixed: true }), // custo fixo: fora
+  ];
+  const { plans, byMonth } = installmentPlans(rows, "2026-12");
+  assert.deepEqual(plans.map((p) => `${p.description}|${p.remaining}|${p.lastMonth}|${p.freeFrom}`), ["Curso|0|2026-12|2027-01", "Geladeira|1|2027-01|2027-02"]);
+  assert.deepEqual([...byMonth], [["2027-01", 30000]]);
+});
+
+test("planejamento: projeção usa contas fixas, parcelas e médias sem contar em dobro", () => {
+  const rows: PlanTx[] = [];
+  for (const month of ["2026-09", "2026-10", "2026-11"]) {
+    rows.push(ptxPlan({ type: "income", accountId: "bank", amount: 500000, date: `${month}-15`, categoryId: "sal" })); // coberto pela conta fixa
+    rows.push(ptxPlan({ type: "income", accountId: "bank", amount: 300000, date: `${month}-10` }));
+    rows.push(ptxPlan({ amount: 120000, date: `${month}-08` }));
+    rows.push(ptxPlan({ fixed: true, amount: 10000, date: `${month}-02` }));
+    rows.push(ptxPlan({ accountId: "bank", amount: 130621, date: `${month}-15` })); // parcela do empréstimo já cadastrada
+  }
+  rows.push(ptxPlan({ description: "Geladeira (5/6)", amount: 30000, date: "2026-12-10" }));
+  const recs: PlanRecurrence[] = [
+    { type: "income", amount: 500000, frequency: "monthly", startDate: "2026-12-15", endDate: null, categoryId: "sal", accountId: "bank", description: "Salário" },
+    { type: "expense", amount: 130621, frequency: "monthly", startDate: "2026-12-15", endDate: "2027-02-15", categoryId: "emp", accountId: "bank", description: "Empréstimo" },
+  ];
+  const p = project(rows, recs, "2026-12", 3);
+  assert.deepEqual(p.assumptions, { otherIncome: 300000, fixedCosts: 10000, variable: 120000, baseMonths: ["2026-09", "2026-10", "2026-11"] });
+  assert.deepEqual(p.months.map((m) => [m.month, m.income, m.fixed, m.installments, m.result]), [
+    ["2027-01", 800000, 140621, 30000, 509379],
+    ["2027-02", 800000, 140621, 0, 539379],
+    ["2027-03", 800000, 10000, 0, 670000],
+  ]);
+  assert.equal(p.months[2].accumulated, 509379 + 539379 + 670000);
 });

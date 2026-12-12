@@ -203,14 +203,33 @@ async function syncWealth(conn: Connection, bank: string, investments: PluggyInv
             .where(eq(transactions.id, m.id));
         }
       }
+      const main = [...active].sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0))[0];
+      if (main?.rate && main.rateType) {
+        await db.update(accounts).set({ rateLabel: `${String(main.rate).replace(".", ",")}% do ${main.rateType}` }).where(eq(accounts.id, id));
+      }
       out.push({ id, isCard: false, balance: invested });
     }
   }
   for (const l of loans) {
     const owed = l.payments?.contractOutstandingBalance;
     if (owed === null || owed === undefined) continue;
-    const id = await wealthAccount(conn, `loan:${l.id}`, "loan", `${bank} · ${l.productName || "Empréstimo"}`);
-    if (id) out.push({ id, isCard: false, balance: -Math.round(Math.abs(owed) * 100) });
+    const loanKey = `loan:${l.id}`;
+    const [known] = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.pluggyAccountId, loanKey));
+    // Limite de conta sem uso não é dívida.
+    if (!owed && !known) continue;
+    const id = await wealthAccount(conn, loanKey, "loan", `${bank} · ${l.productName || "Empréstimo"}`);
+    if (!id) continue;
+    const monthly = l.installments?.typeContractRemaining !== "DAY";
+    await db
+      .update(accounts)
+      .set({
+        rateBps: l.CET ? Math.round(l.CET * 10000) : null,
+        rateLabel: l.CET ? `${(l.CET * 100).toFixed(1).replace(".", ",")}% ao ano (CET)` : null,
+        endsOn: l.dueDate ? txDate(l.dueDate) : null,
+        installmentsLeft: monthly ? (l.installments?.dueInstallments ?? l.installments?.contractRemainingNumber ?? null) : null,
+      })
+      .where(eq(accounts.id, id));
+    out.push({ id, isCard: false, balance: -Math.round(Math.abs(owed) * 100) });
   }
   return out;
 }

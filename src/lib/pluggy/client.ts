@@ -169,6 +169,7 @@ export type PluggyLoan = {
     paidInstallments: number | null;
     dueInstallments: number | null;
     pastDueInstallments: number | null;
+    typeContractRemaining?: string | null;
   } | null;
   payments: { contractOutstandingBalance: number | null; releases: { paidDate: string | null; paidAmount: number | null }[] | null } | null;
 };

@@ -14,6 +14,9 @@ Funciona no computador e no celular (dá para instalar na tela inicial como app)
 - **Patrimônio** — o que você tem (contas, investimentos, bens) menos o que deve (financiamentos, empréstimos,
   cartões), com a evolução mês a mês. Investimentos e saldos devedores vêm do banco pelo Open Finance; imóvel e
   veículo entram com o valor estimado. Aplicações e resgates viram transferências, sem contar como despesa ou receita.
+- **Planejamento** — quanto sobrou em cada mês (receitas, custos fixos, parcelas e gastos variáveis), projeção dos
+  próximos 12 meses e o calendário de quando cada parcelamento termina. A projeção usa as contas fixas cadastradas,
+  as parcelas que faltam e a média dos últimos 3 meses completos; os mesmos números saem em `GET /api/v1/planning`.
 - **Orçamento** por categoria e **metas** de economia.
 - **Família** — cada pessoa tem seu login; quem entra com o código de convite compartilha os mesmos dados.
 

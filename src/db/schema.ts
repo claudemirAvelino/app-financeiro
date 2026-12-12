@@ -76,6 +76,12 @@ export const accounts = pgTable(
     // Conta vinda do Open Finance (Pluggy): id da conta lá e a conexão de origem.
     pluggyAccountId: text("pluggy_account_id").unique(),
     connectionId: uuid("connection_id").references(() => bankConnections.id, { onDelete: "set null" }),
+    // Investimento e dívida: taxa informada pelo banco (texto pronto para exibir), custo anual em
+    // centésimos de ponto percentual (CET), data final do contrato e parcelas que faltam.
+    rateLabel: text("rate_label"),
+    rateBps: integer("rate_bps"),
+    endsOn: date("ends_on"),
+    installmentsLeft: integer("installments_left"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("accounts_household_idx").on(t.householdId)],
