@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, gte, or } from "drizzle-orm";
 import { db } from "@/db";
-import { recurrences, transactions, type TxType } from "@/db/schema";
+import { centers, recurrences, transactions, type TxType } from "@/db/schema";
+import { closedMonthError } from "@/lib/closing";
 import { requireUser } from "@/lib/auth";
 import { isUUID, ownedAccount, ownedCategory } from "@/lib/guards";
 import { parseMoney } from "@/lib/money";
@@ -60,6 +61,14 @@ export async function saveTransaction(_: FormState, fd: FormData): Promise<FormS
     if (isCard) invoiceMonth = invoiceMonthFor(date, account.closingDay ?? 1, account.dueDay ?? 10);
   }
 
+  let centerId: string | null = null;
+  const center = str(fd, "centerId");
+  if (center && type !== "transfer") {
+    const [c] = isUUID(center) ? await db.select({ id: centers.id }).from(centers).where(and(eq(centers.id, center), eq(centers.householdId, hid))) : [];
+    if (!c) return { error: "Centro de custo inválido." };
+    centerId = c.id;
+  }
+
   const paid = isCard ? true : fd.get("paid") === "on";
   const notes = str(fd, "notes").slice(0, 1000) || null;
   const paymentInfo = str(fd, "paymentInfo").slice(0, 500) || null;
@@ -71,6 +80,8 @@ export async function saveTransaction(_: FormState, fd: FormData): Promise<FormS
       .from(transactions)
       .where(and(eq(transactions.id, id), eq(transactions.householdId, hid)));
     if (!existing) return { error: "Lançamento não encontrado." };
+    const closed = await closedMonthError(hid, existing.date, date);
+    if (closed) return { error: closed };
     // Parcela mantém a fatura original se a data não mudou.
     if (isCard && existing.installmentGroup && existing.date === date && existing.accountId === account.id) {
       invoiceMonth = existing.invoiceMonth;
@@ -79,14 +90,17 @@ export async function saveTransaction(_: FormState, fd: FormData): Promise<FormS
       .update(transactions)
       .set({
         type, amount, date, description, notes, paymentInfo, paid,
-        accountId: account.id, toAccountId, categoryId, invoiceMonth,
+        accountId: account.id, toAccountId, categoryId, invoiceMonth, centerId,
+        updatedAt: new Date(), updatedBy: user.id,
         bill: isCard || type === "transfer" ? false : existing.bill || !paid,
       })
       .where(eq(transactions.id, id));
   } else {
+    const closed = await closedMonthError(hid, date);
+    if (closed) return { error: closed };
     const error = await insertNewTransaction({
       householdId: hid, userId: user.id, account, type, amount, date, description, toAccountId, categoryId,
-      invoiceMonth, paid, notes, paymentInfo,
+      invoiceMonth, paid, notes, paymentInfo, centerId,
       installments: Math.floor(Number(str(fd, "installments") || "1")) || 1,
       repeat: str(fd, "repeat"),
     });
@@ -99,6 +113,8 @@ export async function saveTransaction(_: FormState, fd: FormData): Promise<FormS
 export async function setPaid(id: string, paid: boolean): Promise<void> {
   const user = await requireUser();
   if (!isUUID(id)) return;
+  const [row] = await db.select({ date: transactions.date }).from(transactions).where(and(eq(transactions.id, id), eq(transactions.householdId, user.householdId)));
+  if (!row || (await closedMonthError(user.householdId, row.date))) return;
   await db
     .update(transactions)
     .set({ paid })
@@ -115,6 +131,7 @@ export async function deleteTransaction(id: string, scope: "one" | "following" =
     .from(transactions)
     .where(and(eq(transactions.id, id), eq(transactions.householdId, user.householdId)));
   if (!tx) return;
+  if (await closedMonthError(user.householdId, tx.date)) return;
   if (scope === "following" && tx.installmentGroup && tx.installmentNumber) {
     await db
       .delete(transactions)

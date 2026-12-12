@@ -195,7 +195,9 @@ export async function saveGoal(_: FormState, fd: FormData): Promise<FormState> {
   if (saved === null || saved < 0) return { error: "Valor guardado inválido." };
   const deadline = str(fd, "deadline");
   if (deadline && !isISODate(deadline)) return { error: "Prazo inválido." };
-  const values = { name, targetAmount: target, savedAmount: saved, deadline: deadline || null };
+  const kind = str(fd, "kind") === "provision" ? ("provision" as const) : ("goal" as const);
+  if (kind === "provision" && !deadline) return { error: "Informe a data em que a despesa vence." };
+  const values = { name, targetAmount: target, savedAmount: saved, deadline: deadline || null, kind, heldInCash: fd.get("heldInCash") === "on" };
   if (id) {
     if (!isUUID(id)) return { error: "Meta inválida." };
     await db.update(goals).set(values).where(and(eq(goals.id, id), eq(goals.householdId, user.householdId)));

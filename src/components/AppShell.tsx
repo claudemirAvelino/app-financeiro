@@ -12,9 +12,10 @@ const NAV = [
   { href: "/contas", label: "Contas e cartões", icon: "M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18" },
   { href: "/patrimonio", label: "Patrimônio", icon: "M3 20h18M5 20V10l7-5 7 5v10M10 20v-5h4v5" },
   { href: "/planejamento", label: "Planejamento", icon: "M4 19V5M4 19h16M8 15l3-4 3 2 5-7" },
+  { href: "/centros", label: "Centros e projetos", icon: "M4 5h7v6H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 13h7v6H4z" },
   { href: "/dividir", label: "Gastos divididos", icon: "M12 5v0M5 12h14M12 19v0M17 7l2-2M5 19l2-2" },
   { href: "/orcamento", label: "Orçamento", icon: "M12 3v9l6.5 6.5M21 12a9 9 0 1 1-9-9" },
-  { href: "/metas", label: "Metas", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-5a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" },
+  { href: "/metas", label: "Metas e provisões", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-5a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" },
   { href: "/importar", label: "Importar extrato", icon: "M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" },
   { href: "/ajustes", label: "Ajustes", icon: "M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0M14 4v4M6 10v4M16 16v4" },
 ];

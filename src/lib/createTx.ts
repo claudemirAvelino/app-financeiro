@@ -24,6 +24,8 @@ export type NewTx = {
   installments: number;
   repeat: string;
   importHash?: string | null;
+  centerId?: string | null;
+  importBatchId?: string | null;
 };
 
 type SimpleTransaction = Omit<NewTx, "installments" | "repeat">;
@@ -32,6 +34,7 @@ function transactionBase(t: SimpleTransaction) {
   return {
     householdId: t.householdId, accountId: t.account.id, toAccountId: t.toAccountId, categoryId: t.categoryId,
     type: t.type, description: t.description, notes: t.notes, paymentInfo: t.paymentInfo, createdBy: t.userId,
+    centerId: t.centerId ?? null, importBatchId: t.importBatchId ?? null,
   };
 }
 
@@ -69,7 +72,7 @@ export async function insertNewTransaction(t: NewTx): Promise<string | null> {
         importHash: i === 0 ? t.importHash ?? null : null,
       })),
     );
-  } else if (t.type !== "transfer" && ["weekly", "monthly", "yearly"].includes(t.repeat)) {
+  } else if (t.type !== "transfer" && ["weekly", "monthly", "quarterly", "semiannual", "yearly"].includes(t.repeat)) {
     await db.transaction(async (tx) => {
       const [rec] = await tx
         .insert(recurrences)

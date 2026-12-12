@@ -138,7 +138,8 @@ export function installmentPlans(rows: PlanTx[], currentMonth: string): { plans:
 const sameAmount = (a: number, b: number) => Math.abs(a - b) <= Math.max(a, b) * 0.02;
 
 export type Projection = {
-  months: { month: string; income: number; fixed: number; installments: number; variable: number; result: number; accumulated: number }[];
+  /** incomeConfirmed e fixedConfirmed vêm das contas fixas cadastradas; o resto de income e fixed é estimativa pela média. */
+  months: { month: string; income: number; incomeConfirmed: number; fixed: number; fixedConfirmed: number; installments: number; variable: number; result: number; accumulated: number }[];
   assumptions: { otherIncome: number; fixedCosts: number; variable: number; baseMonths: string[]; skipped: string[] };
 };
 
@@ -188,16 +189,20 @@ export function project(rows: PlanTx[], recs: PlanRecurrence[], currentMonth: st
     const month = addMonthsToMonth(currentMonth, i + 1);
     let income = otherIncome;
     let fixed = fixedCosts;
+    let incomeConfirmed = 0;
+    let fixedConfirmed = 0;
     for (const r of recs) {
       const until = r.endDate && r.endDate < `${month}-31` ? r.endDate : `${month}-31`;
       const n = occurrencesBetween(r.startDate, r.frequency, null, until).filter((d) => monthOf(d) === month).length;
-      if (r.type === "income") income += n * r.amount;
-      else fixed += n * r.amount;
+      if (r.type === "income") incomeConfirmed += n * r.amount;
+      else fixedConfirmed += n * r.amount;
     }
+    income += incomeConfirmed;
+    fixed += fixedConfirmed;
     const installments = byMonth.get(month) ?? 0;
     const result = income - fixed - installments - variable;
     accumulated += result;
-    return { month, income, fixed, installments, variable, result, accumulated };
+    return { month, income, incomeConfirmed, fixed, fixedConfirmed, installments, variable, result, accumulated };
   });
   return { months, assumptions: { otherIncome, fixedCosts, variable, baseMonths, skipped } };
 }

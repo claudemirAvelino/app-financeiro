@@ -3,6 +3,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -16,6 +17,8 @@ export const households = pgTable("households", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   inviteCode: text("invite_code").notNull().unique(),
+  // Horas trabalhadas por mês, para mostrar quanto uma compra custa em horas de trabalho.
+  workHours: integer("work_hours"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -82,6 +85,13 @@ export const accounts = pgTable(
     rateBps: integer("rate_bps"),
     endsOn: date("ends_on"),
     installmentsLeft: integer("installments_left"),
+    // Inventário de bens: quanto custou, quando foi comprado, até quando vale a garantia,
+    // data da última estimativa de valor e anotações (nota fiscal, manutenção).
+    purchaseValue: integer("purchase_value"),
+    purchasedOn: date("purchased_on"),
+    warrantyUntil: date("warranty_until"),
+    valuedOn: date("valued_on"),
+    notes: text("notes"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("accounts_household_idx").on(t.householdId)],
@@ -120,7 +130,7 @@ export const categories = pgTable(
   (t) => [index("categories_household_idx").on(t.householdId)],
 );
 
-export type Frequency = "weekly" | "monthly" | "yearly";
+export type Frequency = "weekly" | "monthly" | "quarterly" | "semiannual" | "yearly";
 export type TxType = "income" | "expense" | "transfer";
 
 export const recurrences = pgTable("recurrences", {
@@ -145,6 +155,31 @@ export const recurrences = pgTable("recurrences", {
   generatedUntil: date("generated_until"),
   active: boolean("active").notNull().default(true),
 });
+
+// Centro de custo (casa, cada veículo, cada animal…) ou projeto (reforma, viagem, compra grande).
+// É uma dimensão independente da categoria.
+export const centers = pgTable(
+  "centers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind").$type<"center" | "project">().notNull().default("center"),
+    // Centro: orçamento por mês. Projeto: orçamento total (e o original, quando revisado).
+    budget: integer("budget"),
+    initialBudget: integer("initial_budget"),
+    startDate: date("start_date"),
+    endDate: date("end_date"),
+    // Projeto: quanto da obra/viagem já foi executado (0 a 100), informado à mão.
+    progress: integer("progress"),
+    notes: text("notes"),
+    done: boolean("done").notNull().default(false),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("centers_household_idx").on(t.householdId)],
+);
 
 export const transactions = pgTable(
   "transactions",
@@ -187,6 +222,13 @@ export const transactions = pgTable(
     mergedHash: text("merged_hash"),
     // true = custo fixo mensal (assinatura, seguro, mensalidade), mesmo quando cobrado no cartão.
     fixed: boolean("fixed").notNull().default(false),
+    // Centro de custo ou projeto (no máximo um por lançamento, para nunca somar em dobro).
+    centerId: uuid("center_id").references(() => centers.id, { onDelete: "set null" }),
+    // Importação (arquivo ou JSON colado) que criou o lançamento, para poder desfazer.
+    importBatchId: uuid("import_batch_id"),
+    // Última alteração feita por uma pessoa (null = nunca editado depois de criado).
+    updatedAt: timestamp("updated_at"),
+    updatedBy: uuid("updated_by"),
     createdBy: uuid("created_by").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -196,6 +238,7 @@ export const transactions = pgTable(
     index("tx_household_date_idx").on(t.householdId, t.date),
     index("tx_account_idx").on(t.accountId),
     index("tx_to_account_idx").on(t.toAccountId),
+    index("tx_center_idx").on(t.centerId),
     uniqueIndex("tx_import_hash_idx").on(t.householdId, t.importHash),
   ],
 );
@@ -224,6 +267,10 @@ export const goals = pgTable("goals", {
   targetAmount: integer("target_amount").notNull(),
   savedAmount: integer("saved_amount").notNull().default(0),
   deadline: date("deadline"),
+  // goal = meta de economia; provision = provisão para uma despesa futura certa (IPVA, IPTU, seguro…).
+  kind: text("kind").$type<"goal" | "provision">().notNull().default("goal"),
+  // true = o valor guardado está nas contas do dia a dia e por isso sai do saldo livre.
+  heldInCash: boolean("held_in_cash").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -254,9 +301,29 @@ export const apiKeys = pgTable("api_keys", {
     .references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   keyHash: text("key_hash").notNull().unique(),
+  // Permissões separadas por vírgula: read (consultar) e write (cadastrar). Não existe permissão de excluir.
+  scopes: text("scopes").notNull().default("read,write"),
+  expiresAt: timestamp("expires_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   lastUsedAt: timestamp("last_used_at"),
 });
+
+// Registro de uso da API: qual chave, que operação, quando e se foi aceita. Sem dados dos lançamentos.
+export const apiAudit = pgTable(
+  "api_audit",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
+    keyName: text("key_name").notNull(),
+    operation: text("operation").notNull(),
+    status: text("status").$type<"ok" | "denied">().notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("api_audit_household_idx").on(t.householdId, t.createdAt)],
+);
 
 // Divisão de um gasto com outras pessoas: quanto cada uma deve e se já pagou.
 export const splits = pgTable(
@@ -307,3 +374,89 @@ export const mcpTransactionDrafts = pgTable("mcp_transaction_drafts", {
   approvedAt: timestamp("approved_at"),
   transactionId: uuid("transaction_id"),
 }, (t) => [uniqueIndex("mcp_draft_grant_reference_idx").on(t.grantId, t.reference)]);
+
+// Histórico de importações (arquivo OFX/CSV ou JSON colado), para conferir e desfazer.
+export const importBatches = pgTable(
+  "import_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    source: text("source").$type<"file" | "json">().notNull(),
+    label: text("label").notNull(),
+    count: integer("count").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    undoneAt: timestamp("undone_at"),
+    undoneCount: integer("undone_count"),
+  },
+  (t) => [index("import_batches_household_idx").on(t.householdId, t.createdAt)],
+);
+
+export type ScenarioItem =
+  // Valor mensal a partir de um mês (positivo = entra, negativo = sai); months null = sem fim.
+  | { kind: "monthly"; label: string; amount: number; start: string; months: number | null }
+  // Valor único num mês.
+  | { kind: "once"; label: string; amount: number; month: string }
+  // Compra parcelada sem juros.
+  | { kind: "installments"; label: string; total: number; n: number; start: string }
+  // Financiamento com juros (tabela Price): entrada no primeiro mês e n parcelas a partir do seguinte.
+  | { kind: "financing"; label: string; principal: number; down: number; rateBpsMonth: number; n: number; start: string };
+
+// Cenários do laboratório de decisões: nada aqui altera lançamentos reais.
+export const scenarios = pgTable(
+  "scenarios",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    active: boolean("active").notNull().default(true),
+    items: jsonb("items").$type<ScenarioItem[]>().notNull().default([]),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("scenarios_household_idx").on(t.householdId)],
+);
+
+// Alertas dispensados pela pessoa (cada alerta tem uma chave estável).
+export const dismissedInsights = pgTable(
+  "dismissed_insights",
+  {
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    dismissedAt: timestamp("dismissed_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("dismissed_insights_idx").on(t.householdId, t.key)],
+);
+
+export type ClosingSnapshot = {
+  income: number;
+  expense: number;
+  plannedIncome: number;
+  plannedExpense: number;
+  pendingBills: number;
+  netWorth: number | null;
+  categories: { name: string; total: number; budget: number | null }[];
+};
+
+// Fechamento do mês: guarda os números do dia em que foi fechado; reabrir fica registrado.
+export const monthClosings = pgTable(
+  "month_closings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    snapshot: jsonb("snapshot").$type<ClosingSnapshot>().notNull(),
+    closedAt: timestamp("closed_at").notNull().defaultNow(),
+    closedBy: text("closed_by").notNull(),
+    reopenedAt: timestamp("reopened_at"),
+    reopenedBy: text("reopened_by"),
+  },
+  (t) => [index("month_closings_idx").on(t.householdId, t.month)],
+);

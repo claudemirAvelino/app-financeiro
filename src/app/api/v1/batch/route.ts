@@ -54,7 +54,7 @@ const txSchema = z.object({
   notes: z.string().max(1000).optional(),
   paymentInfo: z.string().max(500).optional(),
   installments: z.number().int().min(1).max(72).default(1),
-  repeat: z.enum(["none", "weekly", "monthly", "yearly"]).default("none"),
+  repeat: z.enum(["none", "weekly", "monthly", "quarterly", "semiannual", "yearly"]).default("none"),
 });
 
 const bodySchema = z.object({

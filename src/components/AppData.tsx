@@ -12,10 +12,12 @@ export type AccountOption = {
   archived: boolean;
 };
 export type CategoryOption = { id: string; name: string; kind: CategoryKind; color: string };
+export type CenterOption = { id: string; name: string; kind: "center" | "project"; done: boolean };
 
 type Ctx = {
   accounts: AccountOption[];
   categories: CategoryOption[];
+  centers: CenterOption[];
   today: string;
   openTransaction: (initial?: TxInitial) => void;
   /** Abre a divisão de um gasto com outras pessoas. */
@@ -33,11 +35,13 @@ export function useAppData(): Ctx {
 export function AppDataProvider({
   accounts,
   categories,
+  centers,
   today,
   children,
 }: {
   accounts: AccountOption[];
   categories: CategoryOption[];
+  centers: CenterOption[];
   today: string;
   children: React.ReactNode;
 }) {
@@ -52,7 +56,7 @@ export function AppDataProvider({
     setSplit(target);
   }, []);
   return (
-    <AppDataContext.Provider value={{ accounts, categories, today, openTransaction, openSplit }}>
+    <AppDataContext.Provider value={{ accounts, categories, centers, today, openTransaction, openSplit }}>
       {children}
       {split && <SplitDialog key={split.id} target={split} onClose={() => setSplit(null)} />}
       {dialog && (

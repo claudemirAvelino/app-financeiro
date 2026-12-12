@@ -17,11 +17,12 @@ export type TxInitial = {
   accountId?: string;
   toAccountId?: string | null;
   categoryId?: string | null;
+  centerId?: string | null;
   paid?: boolean;
   notes?: string | null;
   paymentInfo?: string | null;
   invoiceMonth?: string | null;
-  repeat?: "none" | "weekly" | "monthly" | "yearly";
+  repeat?: "none" | "weekly" | "monthly" | "quarterly" | "semiannual" | "yearly";
   /** Parcela de uma compra parcelada: oferece apagar as seguintes. */
   installment?: boolean;
   /** Título opcional (ex.: "Pagar fatura"). */
@@ -35,7 +36,8 @@ const TYPES: { value: TxType; label: string }[] = [
 ];
 
 export function TransactionDialog({ initial, onClose }: { initial: TxInitial; onClose: () => void }) {
-  const { accounts, categories, today, openSplit } = useAppData();
+  const { accounts, categories, centers, today, openSplit } = useAppData();
+  const centerOptions = centers.filter((c) => !c.done || c.id === initial.centerId);
   const editing = Boolean(initial.id);
   const usable = accounts.filter((a) => !a.archived || a.id === initial.accountId || a.id === initial.toAccountId);
   const [type, setType] = useState<TxType>(initial.type ?? "expense");
@@ -161,6 +163,18 @@ export function TransactionDialog({ initial, onClose }: { initial: TxInitial; on
           )}
         </div>
 
+        {type !== "transfer" && centerOptions.length > 0 && (
+          <div>
+            <label className="label" htmlFor="tx-center">Centro de custo ou projeto (opcional)</label>
+            <select id="tx-center" name="centerId" className="input" defaultValue={initial.centerId ?? ""}>
+              <option value="">Nenhum</option>
+              {centerOptions.map((c) => (
+                <option key={c.id} value={c.id}>{c.kind === "project" ? `Projeto: ${c.name}` : c.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {!isCard && (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="paid" checked={paid} onChange={(e) => setPaid(e.target.checked)} className="size-4 accent-primary" />
@@ -200,6 +214,8 @@ export function TransactionDialog({ initial, onClose }: { initial: TxInitial; on
                 <option value="none">Não repetir</option>
                 <option value="monthly">Todo mês</option>
                 <option value="weekly">Toda semana</option>
+                <option value="quarterly">A cada 3 meses</option>
+                <option value="semiannual">A cada 6 meses</option>
                 <option value="yearly">Todo ano</option>
               </select>
             </div>

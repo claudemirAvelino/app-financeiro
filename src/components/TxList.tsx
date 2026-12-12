@@ -75,6 +75,7 @@ export function TxList({ rows, groupByDay = true }: { rows: TxRow[]; groupByDay?
                         {t.type === "transfer"
                           ? `${t.accountName} → ${t.toAccountName ?? "?"}`
                           : `${t.categoryName ?? "Sem categoria"} · ${t.accountName}`}
+                        {t.centerName && ` · ${t.centerName}`}
                         {!t.paid && (
                           <span className={overdue ? "font-medium text-expense" : "text-warning"}>
                             {" · "}
@@ -125,6 +126,7 @@ export function TxList({ rows, groupByDay = true }: { rows: TxRow[]; groupByDay?
       accountId: t.accountId,
       toAccountId: t.toAccountId,
       categoryId: t.categoryId,
+      centerId: t.centerId,
       paid: t.paid,
       notes: t.notes,
       paymentInfo: t.paymentInfo,

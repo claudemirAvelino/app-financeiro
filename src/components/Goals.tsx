@@ -8,32 +8,34 @@ import { Modal } from "./Modal";
 import { Progress } from "./ui";
 import { useFormAction } from "./useFormAction";
 
-export type Goal = { id: string; name: string; targetAmount: number; savedAmount: number; deadline: string | null };
+export type Goal = { id: string; name: string; targetAmount: number; savedAmount: number; deadline: string | null; kind: "goal" | "provision"; heldInCash: boolean };
 
-export function GoalButton({ goal, className = "btn btn-primary", children }: { goal?: Goal; className?: string; children: React.ReactNode }) {
+export function GoalButton({ goal, kind = "goal", className = "btn btn-primary", children }: { goal?: Goal; kind?: "goal" | "provision"; className?: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)}>{children}</button>
-      {open && <GoalDialog goal={goal} onClose={() => setOpen(false)} />}
+      {open && <GoalDialog goal={goal} kind={goal?.kind ?? kind} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function GoalDialog({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
+function GoalDialog({ goal, kind, onClose }: { goal?: Goal; kind: "goal" | "provision"; onClose: () => void }) {
+  const provision = kind === "provision";
   const { onSubmit, pending, error } = useFormAction(saveGoal, onClose);
   const [deleting, start] = useTransition();
   return (
-    <Modal open onClose={onClose} title={goal ? "Editar meta" : "Nova meta"}>
+    <Modal open onClose={onClose} title={provision ? (goal ? "Editar provisão" : "Nova provisão") : goal ? "Editar meta" : "Nova meta"}>
       <form onSubmit={onSubmit} className="space-y-3">
         {goal && <input type="hidden" name="id" value={goal.id} />}
+        <input type="hidden" name="kind" value={kind} />
         <div>
           <label className="label" htmlFor="goal-name">Nome</label>
-          <input id="goal-name" name="name" className="input" defaultValue={goal?.name ?? ""} placeholder="Ex.: Reserva de emergência" maxLength={80} required autoFocus={!goal} />
+          <input id="goal-name" name="name" className="input" defaultValue={goal?.name ?? ""} placeholder={provision ? "Ex.: IPVA, IPTU, seguro do carro" : "Ex.: Reserva de emergência"} maxLength={80} required autoFocus={!goal} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="label" htmlFor="goal-target">Valor da meta (R$)</label>
+            <label className="label" htmlFor="goal-target">{provision ? "Valor da despesa (R$)" : "Valor da meta (R$)"}</label>
             <input id="goal-target" name="targetAmount" className="input" inputMode="decimal" defaultValue={goal ? centsToInput(goal.targetAmount) : ""} required />
           </div>
           <div>
@@ -42,9 +44,19 @@ function GoalDialog({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
           </div>
         </div>
         <div>
-          <label className="label" htmlFor="goal-deadline">Prazo (opcional)</label>
-          <input id="goal-deadline" name="deadline" type="date" className="input" defaultValue={goal?.deadline ?? ""} />
+          <label className="label" htmlFor="goal-deadline">{provision ? "Vence em" : "Prazo (opcional)"}</label>
+          <input id="goal-deadline" name="deadline" type="date" className="input" defaultValue={goal?.deadline ?? ""} required={provision} />
         </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="heldInCash" defaultChecked={goal?.heldInCash ?? false} className="mt-0.5 size-4 accent-primary" />
+          <span>
+            O valor guardado está nas contas do dia a dia
+            <span className="block text-xs text-muted">
+              Marque se o dinheiro fica na conta corrente ou poupança: ele sai do saldo livre da tela inicial. Deixe desmarcado
+              se está num investimento (caixinha, CDB), que já fica fora do saldo em contas.
+            </span>
+          </span>
+        </label>
         {error && <p role="alert" className="text-sm text-expense">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           {goal && (
@@ -88,10 +100,13 @@ export function GoalCard({ goal, monthsLeft }: { goal: Goal; monthsLeft: number 
       <Progress value={goal.savedAmount} max={goal.targetAmount} />
       <p className="mt-2 text-xs text-muted">
         {left === 0
-          ? "Meta alcançada 🎉"
+          ? goal.kind === "provision" ? "Valor completo reservado" : "Meta alcançada 🎉"
           : monthsLeft && monthsLeft > 0
             ? `Faltam ${formatMoney(left)} · guardando ${formatMoney(Math.ceil(left / monthsLeft))} por mês você chega lá`
-            : `Faltam ${formatMoney(left)}`}
+            : goal.deadline && monthsLeft !== null && monthsLeft <= 0
+              ? `Faltam ${formatMoney(left)} e o prazo é este mês ou já passou`
+              : `Faltam ${formatMoney(left)}`}
+        {goal.heldInCash && goal.savedAmount > 0 && " · reservado dentro do saldo em contas"}
       </p>
       <form onSubmit={onSubmit} className="mt-3 flex gap-2">
         <input name="id" type="hidden" value={goal.id} />
