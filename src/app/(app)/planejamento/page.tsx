@@ -44,7 +44,7 @@ export default async function PlanningPage() {
         <div className="card">
           <p className="text-xs text-muted">Gasto variável médio</p>
           <p className="mt-1 text-xl font-semibold sm:text-2xl"><Money cents={a.variable} /></p>
-          <p className="mt-1 text-xs text-muted">média de {a.baseMonths.map((m) => formatMonth(m, true)).join(", ")}</p>
+          <p className="mt-1 text-xs text-muted">{a.baseMonths.length ? `média de ${a.baseMonths.map((m) => formatMonth(m, true)).join(", ")}` : "ainda sem mês completo"}</p>
         </div>
       </div>
 
@@ -91,6 +91,8 @@ export default async function PlanningPage() {
           estimado pela média de {a.baseMonths.map((m) => formatMonth(m, true)).join(", ")}: outras receitas{" "}
           {formatMoney(a.otherIncome)}, custos fixos no cartão e no débito {formatMoney(a.fixedCosts)} e gastos variáveis{" "}
           {formatMoney(a.variable)} por mês.
+          {a.skipped.length > 0 &&
+            ` ${a.skipped.map((m) => formatMonth(m, true)).join(", ")} ficou de fora da média por ter movimento muito acima do normal.`}
         </p>
         <div className="overflow-x-auto rounded-2xl border border-border bg-surface">
           <table className="w-full min-w-[40rem] text-sm">

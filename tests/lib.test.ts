@@ -319,11 +319,35 @@ test("planejamento: projeção usa contas fixas, parcelas e médias sem contar e
     { type: "expense", amount: 130621, frequency: "monthly", startDate: "2026-12-15", endDate: "2027-02-15", categoryId: "emp", accountId: "bank", description: "Empréstimo" },
   ];
   const p = project(rows, recs, "2026-12", 3);
-  assert.deepEqual(p.assumptions, { otherIncome: 300000, fixedCosts: 10000, variable: 120000, baseMonths: ["2026-09", "2026-10", "2026-11"] });
+  assert.deepEqual(p.assumptions, { otherIncome: 300000, fixedCosts: 10000, variable: 120000, baseMonths: ["2026-09", "2026-10", "2026-11"], skipped: [] });
   assert.deepEqual(p.months.map((m) => [m.month, m.income, m.fixed, m.installments, m.result]), [
     ["2027-01", 800000, 140621, 30000, 509379],
     ["2027-02", 800000, 140621, 0, 539379],
     ["2027-03", 800000, 10000, 0, 670000],
   ]);
   assert.equal(p.months[2].accumulated, 509379 + 539379 + 670000);
+});
+
+test("planejamento: centavos da primeira parcela não duplicam o parcelamento; mês atípico sai da média", async () => {
+  const { installmentPlans, project } = await import("../src/lib/planning");
+  const tx = (o: Partial<import("../src/lib/planning").PlanTx>) => ({
+    id: Math.random().toString(), accountId: "c", accountName: "Cartão", type: "expense" as const, amount: 0, date: "2026-12-01",
+    description: "", categoryId: null, fixed: false, recurrenceId: null, installmentNumber: null, installmentTotal: null, ...o,
+  });
+  const rows = [
+    tx({ amount: 17793, date: "2026-11-05", description: "Eletrica 1/6" }),
+    tx({ amount: 17790, date: "2026-12-05", description: "Eletrica 2/6" }),
+    tx({ amount: 5000, date: "2026-12-06", description: "Loja 1/2" }),
+    tx({ amount: 5000, date: "2026-12-06", description: "Loja 1/2" }),
+  ];
+  const { plans, byMonth } = installmentPlans(rows, "2026-12");
+  assert.equal(plans.length, 3);
+  assert.equal(plans.find((p) => p.description.startsWith("Eletrica"))!.remaining, 4);
+  assert.equal(byMonth.get("2027-01"), 17790 + 10000);
+  const inc = (m: string, amount: number) => tx({ type: "income", amount, date: `${m}-05`, description: "Receita" });
+  const pr = project([inc("2026-07", 1000), inc("2026-08", 1100), inc("2026-09", 1000), inc("2026-10", 9000), inc("2026-11", 1200)], [], "2026-12");
+  assert.deepEqual(pr.assumptions.baseMonths, ["2026-08", "2026-09", "2026-11"]);
+  assert.deepEqual(pr.assumptions.skipped, ["2026-10"]);
+  assert.equal(pr.assumptions.otherIncome, 1100);
+  assert.equal(project([inc("2026-11", 900)], [], "2026-12").assumptions.otherIncome, 900);
 });

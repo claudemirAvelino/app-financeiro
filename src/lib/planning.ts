@@ -92,19 +92,26 @@ export type InstallmentPlan = {
  * informou (uma por mês até a última). Custos fixos parcelados (seguro que renova) ficam de fora.
  */
 export function installmentPlans(rows: PlanTx[], currentMonth: string): { plans: InstallmentPlan[]; byMonth: Map<string, number> } {
-  const groups = new Map<string, { tx: PlanTx; m: number; base: string; seen: Map<number, string> }>();
+  type Group = { tx: PlanTx; m: number; base: string; seen: Map<number, string> };
+  const buckets = new Map<string, Group[]>();
   for (const t of rows) {
     if (t.type !== "expense" || t.fixed || t.recurrenceId) continue;
     const p = parseInstallment(t);
     if (!p) continue;
-    const key = `${t.accountId}|${p.base.toLowerCase()}|${t.amount}|${p.m}`;
-    const g = groups.get(key) ?? { tx: t, m: p.m, base: p.base, seen: new Map<number, string>() };
+    const key = `${t.accountId}|${p.base.toLowerCase()}|${p.m}`;
+    const list = buckets.get(key) ?? [];
+    buckets.set(key, list);
+    // A primeira parcela costuma levar os centavos do arredondamento: valor quase igual é a mesma compra.
+    // Mesmo número de parcela repetido é outra compra na mesma loja.
+    let g = list.find((x) => Math.abs(x.tx.amount - t.amount) <= p.m && !x.seen.has(p.n));
+    if (!g) list.push((g = { tx: t, m: p.m, base: p.base, seen: new Map<number, string>() }));
+    else if (p.n > Math.max(...g.seen.keys())) g.tx = t;
     g.seen.set(p.n, monthOf(t.date));
-    groups.set(key, g);
   }
+  const groups = [...buckets.values()].flat();
   const plans: InstallmentPlan[] = [];
   const byMonth = new Map<string, number>();
-  for (const g of groups.values()) {
+  for (const g of groups) {
     const lastSeen = Math.max(...g.seen.keys());
     const lastSeenMonth = g.seen.get(lastSeen)!;
     // Sem parcela recente o parcelamento já terminou ou deixou de ser informado.
@@ -132,7 +139,7 @@ const sameAmount = (a: number, b: number) => Math.abs(a - b) <= Math.max(a, b) *
 
 export type Projection = {
   months: { month: string; income: number; fixed: number; installments: number; variable: number; result: number; accumulated: number }[];
-  assumptions: { otherIncome: number; fixedCosts: number; variable: number; baseMonths: string[] };
+  assumptions: { otherIncome: number; fixedCosts: number; variable: number; baseMonths: string[]; skipped: string[] };
 };
 
 /**
@@ -141,7 +148,23 @@ export type Projection = {
  * O que já está coberto por uma conta fixa cadastrada não entra de novo na média.
  */
 export function project(rows: PlanTx[], recs: PlanRecurrence[], currentMonth: string, horizon = 12, baseSize = 3): Projection {
-  const baseMonths = Array.from({ length: baseSize }, (_, i) => addMonthsToMonth(currentMonth, -(baseSize - i)));
+  // Base: os últimos meses completos com movimento. Mês com receita muito acima do normal (venda de bem,
+  // empréstimo, dinheiro que só passou pela conta) fica de fora para não distorcer a média.
+  const incomeBy = new Map<string, number>();
+  const withData = new Set<string>();
+  for (const t of rows) {
+    const m = monthOf(t.date);
+    if (m >= currentMonth) continue;
+    withData.add(m);
+    if (t.type === "income") incomeBy.set(m, (incomeBy.get(m) ?? 0) + t.amount);
+  }
+  const complete = [...withData].sort();
+  const sorted = complete.map((m) => incomeBy.get(m) ?? 0).sort((a, b) => a - b);
+  const median = sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : 0;
+  const atypical = complete.length > baseSize ? complete.filter((m) => median > 0 && (incomeBy.get(m) ?? 0) > 2 * median) : [];
+  const baseMonths = complete.filter((m) => !atypical.includes(m)).slice(-baseSize);
+  const skipped = atypical.filter((m) => baseMonths.length > 0 && m > baseMonths[0]);
+  const divisor = Math.max(1, baseMonths.length);
   const covered = (t: PlanTx) =>
     recs.some((r) => r.type === t.type && ((r.categoryId && r.categoryId === t.categoryId) || (r.accountId === t.accountId && sameAmount(r.amount, t.amount))));
   let otherIncome = 0;
@@ -156,9 +179,9 @@ export function project(rows: PlanTx[], recs: PlanRecurrence[], currentMonth: st
       else if (c === "variable") variable += t.amount;
     }
   }
-  otherIncome = Math.round(otherIncome / baseSize);
-  fixedCosts = Math.round(fixedCosts / baseSize);
-  variable = Math.round(variable / baseSize);
+  otherIncome = Math.round(otherIncome / divisor);
+  fixedCosts = Math.round(fixedCosts / divisor);
+  variable = Math.round(variable / divisor);
   const { byMonth } = installmentPlans(rows, currentMonth);
   let accumulated = 0;
   const months = Array.from({ length: horizon }, (_, i) => {
@@ -176,5 +199,5 @@ export function project(rows: PlanTx[], recs: PlanRecurrence[], currentMonth: st
     accumulated += result;
     return { month, income, fixed, installments, variable, result, accumulated };
   });
-  return { months, assumptions: { otherIncome, fixedCosts, variable, baseMonths } };
+  return { months, assumptions: { otherIncome, fixedCosts, variable, baseMonths, skipped } };
 }
