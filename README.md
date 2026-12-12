@@ -40,6 +40,7 @@ Chaves criadas em Ajustes têm permissão (só consulta ou consulta e cadastro) 
 | --- | --- |
 | `GET /api/v1/context` | contas, categorias, centros e regras |
 | `GET /api/v1/transactions` | lançamentos por período |
+| `PATCH` e `DELETE /api/v1/transactions/{id}` | altera ou exclui um lançamento (permissão de cadastro, mês aberto, fica na auditoria) |
 | `GET /api/v1/planning` | patrimônio, histórico mensal, projeção e parcelamentos |
 | `GET /api/v1/summary` | saldo livre, indicadores e alertas |
 | `POST /api/v1/simulate` | simula itens sobre a projeção, sem gravar |

@@ -68,7 +68,7 @@ export default async function SettingsPage() {
             }))}
           />
           <p className="text-xs text-muted">
-            Nenhuma chave pode excluir dados. Cada chave aceita até 120 chamadas por minuto. A descrição completa da API
+            Chaves com permissão de cadastro podem alterar e excluir lançamentos de meses abertos; cada operação fica registrada abaixo. Cada chave aceita até 120 chamadas por minuto. A descrição completa da API
             está em <a className="font-medium text-primary" href="/api/v1/openapi.json">/api/v1/openapi.json</a>.
           </p>
           {audit.length > 0 && (
