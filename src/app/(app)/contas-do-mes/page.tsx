@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isCashType } from "@/lib/accountTypes";
 import { requireUser } from "@/lib/auth";
 import { fixedCardCosts, getAccounts, getRecurrences, invoiceTotals, listTransactions } from "@/lib/queries";
 import { formatDate, formatMonth, monthEnd, monthStart, resolveMonth, todayISO } from "@/lib/dates";
@@ -31,7 +32,7 @@ export default async function BillsPage({
   const byDue = [...all].sort((a, b) => Number(a.paid) - Number(b.paid) || a.date.localeCompare(b.date));
   const toPay = byDue.filter((b) => b.type === "expense");
   const toReceive = byDue.filter((b) => b.type === "income");
-  const firstCash = accounts.find((a) => !a.archived && a.type !== "credit_card");
+  const firstCash = accounts.find((a) => !a.archived && isCashType(a.type));
   const cardInvoices = accounts
     .filter((a) => a.type === "credit_card" && !a.archived)
     .map((card) => {

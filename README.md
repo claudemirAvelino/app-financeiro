@@ -11,6 +11,9 @@ Funciona no computador e no celular (dá para instalar na tela inicial como app)
 - **Cartões de crédito** — fatura por mês conforme fechamento/vencimento, parcelas futuras, limite usado, pagamento de fatura.
 - **Importar extrato** — arquivos OFX ou CSV do banco; conferência antes de gravar, sem duplicar o que já entrou,
   com categoria sugerida por regras e pelo histórico.
+- **Patrimônio** — o que você tem (contas, investimentos, bens) menos o que deve (financiamentos, empréstimos,
+  cartões), com a evolução mês a mês. Investimentos e saldos devedores vêm do banco pelo Open Finance; imóvel e
+  veículo entram com o valor estimado. Aplicações e resgates viram transferências, sem contar como despesa ou receita.
 - **Orçamento** por categoria e **metas** de economia.
 - **Família** — cada pessoa tem seu login; quem entra com o código de convite compartilha os mesmos dados.
 

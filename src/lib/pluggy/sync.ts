@@ -5,9 +5,11 @@ import { accounts, bankConnections, transactions, users } from "@/db/schema";
 import { addDays, todayISO } from "@/lib/dates";
 import { looksLikeInstallment, normalizeDescription } from "@/lib/import";
 import { getCategories, getRules } from "@/lib/queries";
+import { CASH_TYPES, investmentMove } from "@/lib/accountTypes";
 import { pairOwnTransfers } from "@/lib/ownTransfers";
+import { snapshotBalances } from "@/lib/wealth";
 import { settleBills } from "@/lib/settle";
-import { fetchAccounts, fetchBills, fetchInvestments, fetchItem, fetchLoans, fetchTransactions, refreshItem, type PluggyItem } from "./client";
+import { fetchAccounts, fetchBills, fetchInvestments, fetchItem, fetchLoans, type PluggyInvestment, type PluggyLoan, fetchTransactions, refreshItem, type PluggyItem } from "./client";
 import { PAYMENT_HASH_PREFIX, PENDING_HASH_PREFIX, billForPayment, billRefs, mapAccount, mapTransaction, toCents, txDate } from "./map";
 
 type Connection = typeof bankConnections.$inferSelect;
@@ -67,7 +69,7 @@ export async function matchCardPayments(householdId: string): Promise<number> {
           eq(transactions.householdId, householdId),
           eq(transactions.type, "expense"),
           eq(transactions.amount, p.amount),
-          ne(accounts.type, "credit_card"),
+          inArray(accounts.type, CASH_TYPES),
           like(transactions.importHash, "pluggy:%"),
           gte(transactions.date, addDays(p.date, -4)),
           lte(transactions.date, addDays(p.date, 4)),
@@ -123,7 +125,7 @@ export async function matchOwnTransfers(householdId: string): Promise<number> {
         and(
           eq(transactions.householdId, householdId),
           ne(transactions.type, "transfer"),
-          ne(accounts.type, "credit_card"),
+          inArray(accounts.type, CASH_TYPES),
           eq(transactions.paid, true),
           eq(transactions.bill, false),
           like(transactions.importHash, "pluggy:%"),
@@ -152,6 +154,65 @@ export async function matchOwnTransfers(householdId: string): Promise<number> {
       .where(eq(transactions.id, id));
   }
   return between.length + internal.length / 2;
+}
+
+/** Cria (uma vez) a conta de patrimônio ligada à conexão e devolve o id. */
+async function wealthAccount(conn: Connection, key: string, type: "investment" | "loan", name: string): Promise<string | null> {
+  await db
+    .insert(accounts)
+    .values({ householdId: conn.householdId, pluggyAccountId: key, connectionId: conn.id, type, name: name.slice(0, 60), initialBalance: 0 })
+    .onConflictDoNothing({ target: accounts.pluggyAccountId });
+  const [row] = await db.select({ id: accounts.id, householdId: accounts.householdId }).from(accounts).where(eq(accounts.pluggyAccountId, key));
+  return row && row.householdId === conn.householdId ? row.id : null;
+}
+
+/**
+ * Investimentos e dívidas que o banco informa viram contas de patrimônio, com o saldo do banco.
+ * Aplicações e resgates do extrato passam a ser transferências entre a conta e o investimento,
+ * para não contarem como despesa nem receita.
+ */
+async function syncWealth(conn: Connection, bank: string, investments: PluggyInvestment[], loans: PluggyLoan[]) {
+  const out: { id: string; isCard: boolean; balance: number }[] = [];
+  const active = investments.filter((i) => i.status !== "TOTAL_WITHDRAWAL");
+  const invested = active.reduce((sum, i) => sum + Math.round((i.balance ?? 0) * 100), 0);
+  const key = `inv:${conn.itemId}`;
+  const [existing] = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.pluggyAccountId, key));
+  if (invested > 0 || existing) {
+    const id = await wealthAccount(conn, key, "investment", `${bank} · Investimentos`);
+    if (id) {
+      const moves = await db
+        .select({ id: transactions.id, accountId: transactions.accountId, type: transactions.type, description: transactions.description })
+        .from(transactions)
+        .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+        .where(
+          and(
+            eq(accounts.connectionId, conn.id),
+            inArray(accounts.type, CASH_TYPES),
+            ne(transactions.type, "transfer"),
+            like(transactions.importHash, "pluggy:%"),
+          ),
+        );
+      for (const m of moves) {
+        const move = investmentMove(normalizeDescription(m.description));
+        if (move === "apply" && m.type === "expense") {
+          await db.update(transactions).set({ type: "transfer", toAccountId: id, categoryId: null, bill: false }).where(eq(transactions.id, m.id));
+        } else if (move === "redeem" && m.type === "income") {
+          await db
+            .update(transactions)
+            .set({ type: "transfer", accountId: id, toAccountId: m.accountId, categoryId: null, bill: false })
+            .where(eq(transactions.id, m.id));
+        }
+      }
+      out.push({ id, isCard: false, balance: invested });
+    }
+  }
+  for (const l of loans) {
+    const owed = l.payments?.contractOutstandingBalance;
+    if (owed === null || owed === undefined) continue;
+    const id = await wealthAccount(conn, `loan:${l.id}`, "loan", `${bank} · ${l.productName || "Empréstimo"}`);
+    if (id) out.push({ id, isCard: false, balance: -Math.round(Math.abs(owed) * 100) });
+  }
+  return out;
 }
 
 export type SyncResult = {
@@ -362,6 +423,13 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
     }
     await matchCardPayments(hid);
     await settleBills(hid);
+    const [rawInvestments, rawLoans] = await Promise.all([fetchInvestments(conn.itemId), fetchLoans(conn.itemId)]);
+    // Nome do banco para as contas de patrimônio: o da primeira conta da conexão, sem o prefixo do agregador.
+    const [firstAccount] = await db.select({ name: accounts.name }).from(accounts).where(eq(accounts.connectionId, conn.id)).orderBy(accounts.createdAt).limit(1);
+    const prefix = `${conn.connectorName} · `;
+    const viaAggregator = /pluggy/i.test(conn.connectorName) && firstAccount?.name.startsWith(prefix);
+    const bankName = (viaAggregator ? firstAccount!.name.slice(prefix.length) : conn.connectorName).slice(0, 28).trim();
+    synced.push(...(await syncWealth(conn, bankName, rawInvestments, rawLoans)));
     const ownTransfers = await matchOwnTransfers(hid);
 
     // Ancora o saldo no que o banco informa: o saldo inicial absorve tudo o que ficou fora do histórico importado.
@@ -390,7 +458,8 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
       .update(bankConnections)
       .set({ status: item.status, lastSyncAt: new Date(), lastError, connectorName: item.connector?.name ?? conn.connectorName })
       .where(eq(bankConnections.id, conn.id));
-    const loans = (await fetchLoans(conn.itemId)).map((l) => ({
+    await snapshotBalances(hid);
+    const loans = rawLoans.map((l) => ({
       product: l.productName,
       kind: l.kind,
       contractAmount: l.contractAmount,
@@ -407,7 +476,7 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
         .slice(0, 8)
         .map((r) => ({ date: r.paidDate, amount: r.paidAmount })),
     }));
-    const investments = (await fetchInvestments(conn.itemId)).map((i) => ({
+    const investments = rawInvestments.map((i) => ({
       name: i.name, type: i.type, subtype: i.subtype, balance: i.balance, invested: i.amountOriginal ?? i.amount,
       profit: i.amountProfit, since: i.date, due: i.dueDate, rate: i.rate, rateType: i.rateType, status: i.status,
     }));

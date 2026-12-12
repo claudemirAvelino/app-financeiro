@@ -1,6 +1,7 @@
 import "server-only";
-import { and, asc, eq, gte, isNotNull, lte, ne } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, lte, ne } from "drizzle-orm";
 import { db } from "@/db";
+import { CASH_TYPES } from "@/lib/accountTypes";
 import { accounts, transactions } from "@/db/schema";
 import { addDays, todayISO } from "@/lib/dates";
 import { WINDOW_DAYS, pickSettlement } from "@/lib/settleMatch";
@@ -22,7 +23,7 @@ export async function settleBills(householdId: string): Promise<number> {
         eq(transactions.bill, true),
         eq(transactions.paid, false),
         ne(transactions.type, "transfer"),
-        ne(accounts.type, "credit_card"),
+        inArray(accounts.type, CASH_TYPES),
         gte(transactions.date, addDays(today, -45)),
         lte(transactions.date, addDays(today, WINDOW_DAYS)),
       ),

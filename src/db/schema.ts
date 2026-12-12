@@ -56,7 +56,8 @@ export const bankConnections = pgTable(
   (t) => [index("bank_connections_household_idx").on(t.householdId)],
 );
 
-export type AccountType = "checking" | "savings" | "cash" | "credit_card";
+// investment = aplicações; asset = bens (imóvel, veículo); loan = empréstimo/financiamento (saldo negativo).
+export type AccountType = "checking" | "savings" | "cash" | "credit_card" | "investment" | "asset" | "loan";
 
 export const accounts = pgTable(
   "accounts",
@@ -78,6 +79,23 @@ export const accounts = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("accounts_household_idx").on(t.householdId)],
+);
+
+// Fotografia do saldo de cada conta por dia, para acompanhar a evolução do patrimônio.
+export const balanceSnapshots = pgTable(
+  "balance_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    balance: integer("balance").notNull(),
+  },
+  (t) => [uniqueIndex("balance_snapshots_account_date_idx").on(t.accountId, t.date), index("balance_snapshots_household_idx").on(t.householdId, t.date)],
 );
 
 export type CategoryKind = "income" | "expense";

@@ -26,9 +26,12 @@ export const CATEGORY_COLORS = [
 
 export const ACCOUNT_TYPE_LABEL = {
   checking: "Conta corrente",
-  savings: "Poupança / investimento",
+  savings: "Poupança",
   cash: "Dinheiro",
   credit_card: "Cartão de crédito",
+  investment: "Investimento",
+  asset: "Bem (imóvel, veículo…)",
+  loan: "Empréstimo / financiamento",
 } as const;
 
 export const FREQUENCY_LABEL = {

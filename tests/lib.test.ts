@@ -9,6 +9,7 @@ import { parseCSV } from "../src/lib/import/csv";
 import { decodeBankFile, looksLikeInstallment } from "../src/lib/import";
 import { pickSettlement } from "../src/lib/settleMatch";
 import { pairOwnTransfers } from "../src/lib/ownTransfers";
+import { investmentMove, isCashType, netWorth } from "../src/lib/accountTypes";
 
 test("parseMoney", () => {
   assert.equal(parseMoney("1.234,56"), 123456);
@@ -239,4 +240,30 @@ test("parcelamento não é custo fixo", () => {
   assert.equal(looksLikeInstallment("APPLE.COM/BILL SAO PAULO BRA"), false);
   assert.equal(looksLikeInstallment("NETFLIX.COM SAO PAULO BRA"), false);
   assert.equal(looksLikeInstallment("Compra 12/03/2026"), false);
+});
+
+test("patrimônio líquido: o que se tem menos o que se deve", () => {
+  const w = netWorth([
+    { type: "checking", balance: 150000 },
+    { type: "checking", balance: -20000 }, // cheque especial é dívida
+    { type: "investment", balance: 1013486 },
+    { type: "asset", balance: 50000000 },
+    { type: "loan", balance: -41098366 },
+    { type: "credit_card", balance: -926340 },
+    { type: "credit_card", balance: 5000 }, // crédito a favor no cartão
+  ]);
+  assert.equal(w.cash, 155000);
+  assert.equal(w.invested, 1013486);
+  assert.equal(w.assets, 50000000);
+  assert.equal(w.debts, 20000 + 41098366 + 926340);
+  assert.equal(w.net, w.cash + w.invested + w.assets - w.debts);
+  assert.equal(isCashType("savings"), true);
+  assert.equal(isCashType("investment"), false);
+});
+
+test("aplicação e resgate de investimento pelo texto do extrato", () => {
+  assert.equal(investmentMove("aplicacao rdb"), "apply");
+  assert.equal(investmentMove("resgate rdb"), "redeem");
+  assert.equal(investmentMove("transferencia recebida|resgate"), null);
+  assert.equal(investmentMove("pix enviado aplicacoes ltda"), null);
 });

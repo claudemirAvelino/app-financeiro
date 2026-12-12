@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isCashType } from "@/lib/accountTypes";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { bankConnections } from "@/db/schema";
@@ -28,7 +29,7 @@ export default async function AccountsPage() {
     db.select().from(bankConnections).where(eq(bankConnections.householdId, user.householdId)).orderBy(asc(bankConnections.createdAt)),
   ]);
   const today = todayISO();
-  const cash = accounts.filter((a) => a.type !== "credit_card");
+  const cash = accounts.filter((a) => isCashType(a.type));
   const cards = accounts.filter((a) => a.type === "credit_card");
   const total = cash.filter((a) => !a.archived).reduce((s, a) => s + a.balance, 0);
 

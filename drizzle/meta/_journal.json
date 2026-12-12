@@ -64,6 +64,13 @@
       "when": 1797031550276,
       "tag": "0008_mcp_transaction_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797103186331,
+      "tag": "0009_elite_zaran",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isCashType, netWorth } from "@/lib/accountTypes";
 import { requireUser } from "@/lib/auth";
 import {
   expensesByCategory, getAccounts, getBudgets, getGoals, invoiceTotals,
@@ -47,7 +48,7 @@ export default async function DashboardPage({
   ]);
 
   const active = accounts.filter((a) => !a.archived);
-  const cash = active.filter((a) => a.type !== "credit_card");
+  const cash = active.filter((a) => isCashType(a.type));
   const cards = active.filter((a) => a.type === "credit_card");
   const balance = cash.reduce((s, a) => s + a.balance, 0);
   const result = totals.income - totals.expense;
@@ -71,7 +72,10 @@ export default async function DashboardPage({
       </PageHeader>
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Tile label="Saldo em contas" note={`${cash.length} conta${cash.length === 1 ? "" : "s"} · hoje`}>
+        <Tile
+          label="Saldo em contas"
+          note={<>{cash.length} conta{cash.length === 1 ? "" : "s"} · <Link href="/patrimonio" className="font-medium text-primary">patrimônio {formatMoney(netWorth(active).net)}</Link></>}
+        >
           <Money cents={balance} />
         </Tile>
         <Tile

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isCashType } from "@/lib/accountTypes";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { isUUID, ownedAccount } from "@/lib/guards";
@@ -38,7 +39,7 @@ export default async function CardPage({
   const paid = totals[0]?.paid ?? 0;
   const left = total - paid;
   const due = invoiceDueDate(month, card.dueDay ?? 10);
-  const firstCash = accounts.find((a) => !a.archived && a.type !== "credit_card");
+  const firstCash = accounts.find((a) => !a.archived && isCashType(a.type));
   const purchases = rows.filter((r) => r.type !== "transfer");
   const payments = rows.filter((r) => r.type === "transfer");
 

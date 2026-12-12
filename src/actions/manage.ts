@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { randomBytes } from "node:crypto";
-import { accounts, apiKeys, budgets, categories, goals, households, rules, type AccountType } from "@/db/schema";
+import { accounts, apiKeys, budgets, categories, goals, households, rules, transactions, type AccountType } from "@/db/schema";
 import { hashApiKey } from "@/lib/apiAuth";
 import { requireUser } from "@/lib/auth";
 import { isUUID, ownedCategory } from "@/lib/guards";
 import { parseMoney } from "@/lib/money";
+import { snapshotBalances } from "@/lib/wealth";
 import { isISODate } from "@/lib/dates";
 import type { FormState } from "./auth";
 
@@ -29,7 +30,8 @@ export async function saveAccount(_: FormState, fd: FormData): Promise<FormState
   const name = str(fd, "name").slice(0, 60);
   if (!name) return { error: "Informe o nome." };
   const type = str(fd, "type") as AccountType;
-  if (!["checking", "savings", "cash", "credit_card"].includes(type)) return { error: "Tipo inválido." };
+  if (!["checking", "savings", "cash", "credit_card", "investment", "asset", "loan"].includes(type)) return { error: "Tipo inválido." };
+  const isWealth = type === "investment" || type === "asset" || type === "loan";
   const isCard = type === "credit_card";
 
   let values;
@@ -40,6 +42,25 @@ export async function saveAccount(_: FormState, fd: FormData): Promise<FormState
     const limit = str(fd, "creditLimit") ? parseMoney(str(fd, "creditLimit")) : null;
     if (limit !== null && limit < 0) return { error: "Limite inválido." };
     values = { name, type, initialBalance: 0, closingDay, dueDay, creditLimit: limit };
+  } else if (isWealth) {
+    // Investimento, bem e dívida: informa-se o valor de hoje; o saldo inicial é ajustado para chegar nele.
+    const value = str(fd, "currentValue") ? parseMoney(str(fd, "currentValue")) : 0;
+    if (value === null || value < 0) return { error: "Valor inválido." };
+    let net = 0;
+    if (id && isUUID(id)) {
+      const [row] = await db
+        .select({
+          net: sql<string>`coalesce(sum(case
+            when ${transactions.accountId} = ${id} and ${transactions.toAccountId} = ${id} then 0
+            when ${transactions.accountId} = ${id} and ${transactions.type} = 'income' then ${transactions.amount}
+            when ${transactions.accountId} = ${id} then -${transactions.amount}
+            else ${transactions.amount} end), 0)`,
+        })
+        .from(transactions)
+        .where(and(eq(transactions.householdId, user.householdId), eq(transactions.paid, true), sql`(${transactions.accountId} = ${id} or ${transactions.toAccountId} = ${id})`));
+      net = Number(row.net);
+    }
+    values = { name, type, initialBalance: (type === "loan" ? -value : value) - net, closingDay: null, dueDay: null, creditLimit: null };
   } else {
     const initial = str(fd, "initialBalance") ? parseMoney(str(fd, "initialBalance")) : 0;
     if (initial === null) return { error: "Saldo inicial inválido." };
@@ -60,6 +81,7 @@ export async function saveAccount(_: FormState, fd: FormData): Promise<FormState
   } else {
     await db.insert(accounts).values({ ...values, householdId: user.householdId });
   }
+  if (isWealth) await snapshotBalances(user.householdId);
   revalidatePath("/", "layout");
   return { ok: true };
 }

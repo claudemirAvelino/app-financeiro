@@ -17,6 +17,9 @@ export type AccountInitial = {
   dueDay?: number | null;
   creditLimit?: number | null;
   archived?: boolean;
+  /** Saldo atual (para investimento, bem e dívida o formulário edita o valor de hoje). */
+  balance?: number;
+  pluggyAccountId?: string | null;
 };
 
 export function AccountButton({
@@ -43,8 +46,14 @@ function AccountDialog({ initial, onClose }: { initial: AccountInitial; onClose:
   const { onSubmit, pending, error } = useFormAction(saveAccount, onClose);
   const [busy, start] = useTransition();
   const isCard = type === "credit_card";
+  const isWealth = type === "investment" || type === "asset" || type === "loan";
+  const valueLabel = type === "loan" ? "Saldo devedor hoje (R$)" : type === "asset" ? "Valor estimado hoje (R$)" : "Valor investido hoje (R$)";
+  // Na criação só aparecem os tipos do mesmo grupo de onde o botão foi aberto.
+  const typeOptions = Object.entries(ACCOUNT_TYPE_LABEL).filter(([v]) =>
+    initial.type && ["investment", "asset", "loan"].includes(initial.type) ? v === initial.type : !["investment", "asset", "loan"].includes(v),
+  );
   return (
-    <Modal open onClose={onClose} title={editing ? "Editar conta" : isCard ? "Novo cartão" : "Nova conta"}>
+    <Modal open onClose={onClose} title={editing ? "Editar" : isCard ? "Novo cartão" : type === "investment" ? "Novo investimento" : type === "asset" ? "Novo bem" : type === "loan" ? "Nova dívida" : "Nova conta"}>
       <form onSubmit={onSubmit} className="space-y-3">
         {initial.id && <input type="hidden" name="id" value={initial.id} />}
         <div className="grid grid-cols-2 gap-3">
@@ -61,7 +70,7 @@ function AccountDialog({ initial, onClose }: { initial: AccountInitial; onClose:
               </>
             ) : (
               <select id="acc-type" name="type" className="input" value={type} onChange={(e) => setType(e.target.value as AccountType)}>
-                {Object.entries(ACCOUNT_TYPE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                {typeOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             )}
           </div>
@@ -80,6 +89,16 @@ function AccountDialog({ initial, onClose }: { initial: AccountInitial; onClose:
               <label className="label" htmlFor="acc-limit">Limite (R$)</label>
               <input id="acc-limit" name="creditLimit" className="input" inputMode="decimal" defaultValue={initial.creditLimit ? centsToInput(initial.creditLimit) : ""} />
             </div>
+          </div>
+        ) : isWealth ? (
+          <div>
+            <label className="label" htmlFor="acc-value">{valueLabel}</label>
+            <input id="acc-value" name="currentValue" className="input" inputMode="decimal" defaultValue={initial.balance ? centsToInput(Math.abs(initial.balance)) : ""} placeholder="0,00" />
+            <p className="mt-1 text-xs text-muted">
+              {initial.pluggyAccountId
+                ? "Esta conta vem do banco: o valor é atualizado a cada sincronização."
+                : "Atualize quando o valor mudar; o histórico do patrimônio guarda a evolução."}
+            </p>
           </div>
         ) : (
           <div>
