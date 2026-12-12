@@ -500,3 +500,103 @@ test("indicadores: fórmulas, denominador zero e dados ausentes", async () => {
   const empty = indicators({ base: [], oldest: null, cash: 0, invested: 0, assets: 0, debts: 0 });
   assert.ok(empty.every((i) => i.value === null && i.missing));
 });
+
+import { buildMonthView, detectRecurring, signature, type MVInput, type MVTx } from "../src/lib/monthView";
+
+const mv = (o: Partial<MVTx>): MVTx => ({
+  id: Math.random().toString(36).slice(2), accountId: "chk", accountName: "Corrente", accountType: "checking", type: "expense",
+  amount: 0, date: "2026-11-01", description: "", paid: true, fixed: false, recurrenceId: null, invoiceMonth: null,
+  installmentNumber: null, installmentTotal: null, ...o,
+});
+
+test("signature ignora o meio de pagamento e os números", () => {
+  assert.equal(signature("Transferência enviada pelo Pix|TELEFONICA BRASIL S.A."), signature("Transferência enviada|TELEFONICA BRASIL"));
+  assert.equal(signature("Pagamento com QR Pix UNIFIQUE TELECOMUNI"), signature("Transferência enviada pelo Pix|UNIFIQUE TELECOMUNICACOES"));
+  assert.equal(signature("DEBITO PRESTACAO HAB 0012"), "debito pr");
+  assert.equal(signature("Transferência enviada pelo Pix|CELESC DI"), signature("Pagamento com Pix CELESC DISTRIBUICAO S.A."));
+});
+
+test("detectRecurring pega valor estável e ignora valor que varia", () => {
+  const txs = [
+    ...["2026-08-15", "2026-09-15", "2026-10-16", "2026-11-17"].map((date) => mv({ date, amount: 478300, description: "DEBITO PRESTACAO HAB" })),
+    // Pix para a mesma pessoa todo mês, mas com valores muito diferentes: não é fixo.
+    ...[["2026-09-03", 1500], ["2026-10-04", 35000], ["2026-11-05", 8000]].map(([date, amount]) => mv({ date: date as string, amount: amount as number, description: "Pix enviado Fulano" })),
+    // Só dois meses: ainda não dá para dizer que é fixo.
+    ...["2026-10-07", "2026-11-09"].map((date) => mv({ date, amount: 6800, description: "Pix|CELESC" })),
+  ];
+  const d = detectRecurring(txs, "2026-12");
+  assert.deepEqual(d.map((x) => [x.label, x.amount, x.day]), [["DEBITO PRESTACAO HAB", 478300, 17]]);
+});
+
+test("buildMonthView: cartão entra pela fatura que vence no mês e fixos previstos entram no custo", () => {
+  const card = { id: "card", name: "Cartão", dueDay: 10 };
+  const input: MVInput = {
+    today: "2026-12-12",
+    cashAccounts: [{ id: "chk", name: "Corrente", balance: 1000000 }],
+    invested: 500000,
+    txs: [
+      ...["2026-08-15", "2026-09-15", "2026-10-15", "2026-11-15"].map((date) => mv({ date, amount: 478300, description: "DEBITO PRESTACAO HAB" })),
+      mv({ date: "2026-12-03", amount: 20000, description: "Mercado" }),
+      mv({ date: "2026-12-20", amount: 50000, description: "Aluguel garagem", paid: false }),
+      mv({ type: "income", date: "2026-12-05", amount: 900000, description: "Salário" }),
+      mv({ type: "income", date: "2026-12-30", amount: 400000, description: "Salário", paid: false, recurrenceId: "r1" }),
+      // Fatura que vence em dezembro (compras de novembro): 300 + assinatura 50 + parcela 2/3 de 100.
+      mv({ accountId: "card", accountType: "credit_card", date: "2026-11-20", amount: 30000, description: "Loja", invoiceMonth: "2026-12" }),
+      mv({ accountId: "card", accountType: "credit_card", date: "2026-11-21", amount: 5000, description: "Streaming", fixed: true, invoiceMonth: "2026-12" }),
+      mv({ accountId: "card", accountType: "credit_card", date: "2026-11-22", amount: 10000, description: "TV 02/03", invoiceMonth: "2026-12" }),
+      mv({ accountId: "card", accountType: "credit_card", date: "2026-12-22", amount: 10000, description: "TV 03/03", invoiceMonth: "2027-01" }),
+      // Compra de dezembro no cartão: só pesa em janeiro.
+      mv({ accountId: "card", accountType: "credit_card", date: "2026-12-08", amount: 99900, description: "Celular", invoiceMonth: "2027-01" }),
+    ],
+    cards: [card],
+    invoices: [{ cardId: "card", month: "2026-12", total: 45000, paid: 0 }, { cardId: "card", month: "2027-01", total: 109900, paid: 0 }],
+    recurrences: [{ type: "income", amount: 400000, frequency: "monthly", description: "Salário", accountId: "chk", accountType: "checking" }],
+    loans: [{ name: "Financiamento", balance: -40000000, installmentsLeft: 300 }],
+  };
+  const v = buildMonthView(input);
+  assert.equal(v.balance.cash, 1000000);
+  // Custo do mês: fatura 450 + pago em conta 200 + a pagar 500 + financiamento previsto 4.783.
+  assert.equal(v.cost.invTotal, 45000);
+  assert.equal(v.cost.cashPaid, 20000);
+  assert.equal(v.cost.cashPending, 50000);
+  assert.deepEqual(v.cost.expected, [{ label: "DEBITO PRESTACAO HAB", amount: 478300, date: "2026-12-15" }]);
+  assert.equal(v.cost.total, 45000 + 20000 + 50000 + 478300);
+  assert.equal(v.cost.left, 45000 + 50000 + 478300);
+  // Custo fixo: financiamento (histórico) + assinatura do cartão.
+  assert.equal(v.fixed.total, 478300 + 5000);
+  assert.equal(v.installments.loanTotal, 478300);
+  assert.equal(v.installments.cardTotal, 10000);
+  assert.equal(v.installments.cardAfter, 10000);
+  assert.equal(v.installments.loanDebt, 40000000);
+  assert.equal(v.income.fixedTotal, 400000);
+  assert.equal(v.income.received, 900000);
+  assert.equal(v.forecast, 1000000 + 400000 - v.cost.left);
+});
+
+test("buildMonthView: fixo já cadastrado como conta fixa não conta duas vezes", () => {
+  const txs = ["2026-08-15", "2026-09-15", "2026-10-15", "2026-11-15"].map((date) => mv({ date, amount: 130500, description: "Parcela Paga | Dinheiro do negócio" }));
+  const v = buildMonthView({
+    today: "2026-12-12", cashAccounts: [], invested: 0, txs, cards: [], invoices: [], loans: [],
+    recurrences: [{ type: "expense", amount: 130621, frequency: "monthly", description: "Empréstimo", accountId: "chk", accountType: "checking" }],
+  });
+  assert.equal(v.fixed.items.length, 1);
+  assert.equal(v.fixed.items[0].source, "cadastrado");
+  assert.equal(v.cost.expectedTotal, 0);
+});
+
+test("buildMonthView: parcelas futuras com descrição cortada e centavos diferentes são a mesma compra", () => {
+  const c = (n: number, invoiceMonth: string, amount: number, description: string) =>
+    mv({ accountId: "card", accountType: "credit_card", amount, invoiceMonth, date: `${invoiceMonth}-01`, description: `${description} ${n}/6` });
+  const v = buildMonthView({
+    today: "2026-12-12", cashAccounts: [], invested: 0, invoices: [], loans: [], recurrences: [],
+    cards: [{ id: "card", name: "Cartão", dueDay: 10 }],
+    txs: [
+      c(1, "2026-12", 4602, "MERCADOLIVRE*MAGICTHEG"),
+      ...[2, 3, 4, 5, 6].map((n) => c(n, `2027-0${n - 1}`, 4600, "MERCADOLIVRE*MAGI")),
+      // Compra nova que só começa na fatura de janeiro: conta inteira.
+      mv({ accountId: "card", accountType: "credit_card", amount: 10000, invoiceMonth: "2027-01", date: "2026-12-20", description: "Loja 1/3" }),
+    ],
+  });
+  assert.equal(v.installments.cardTotal, 4602);
+  assert.equal(v.installments.cardAfter, 5 * 4602 + 3 * 10000);
+});

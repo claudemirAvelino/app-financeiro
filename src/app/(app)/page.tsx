@@ -6,7 +6,8 @@ import {
   listTransactions, monthlyHistory, monthTotals,
 } from "@/lib/queries";
 import { formatDate, formatMonth, monthEnd, monthOf, monthStart, resolveMonth, todayISO } from "@/lib/dates";
-import { freeBalanceData, insightsData } from "@/lib/overview";
+import { freeBalanceData, insightsData, monthViewData } from "@/lib/overview";
+import { MonthPanel } from "@/components/MonthPanel";
 import { InsightList } from "@/components/Insights";
 import { invoiceMonthFor } from "@/lib/cards";
 import { formatMoney } from "@/lib/money";
@@ -50,7 +51,8 @@ export default async function DashboardPage({
   ]);
 
   const isCurrent = month === monthOf(today);
-  const [free, insights] = isCurrent ? await Promise.all([freeBalanceData(hid, accounts), insightsData(hid)]) : [null, []];
+  const view = isCurrent ? await monthViewData(hid, accounts) : null;
+  const [free, insights] = view ? await Promise.all([freeBalanceData(hid, accounts, view.cost.expected), insightsData(hid)]) : [null, []];
   const active = accounts.filter((a) => !a.archived);
   const cash = active.filter((a) => isCashType(a.type));
   const cards = active.filter((a) => a.type === "credit_card");
@@ -75,29 +77,33 @@ export default async function DashboardPage({
         <MonthNav month={month} basePath="/" />
       </PageHeader>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Tile
-          label="Saldo em contas"
-          note={<>{cash.length} conta{cash.length === 1 ? "" : "s"} · <Link href="/patrimonio" className="font-medium text-primary">patrimônio {formatMoney(netWorth(active).net)}</Link></>}
-        >
-          <Money cents={balance} />
-        </Tile>
-        <Tile
-          label="Receitas do mês"
-          note={totals.incomePending ? `${formatMoney(totals.incomePending)} a receber` : "tudo recebido"}
-        >
-          <Money cents={totals.income} />
-        </Tile>
-        <Tile
-          label="Despesas do mês"
-          note={totals.expensePending ? `${formatMoney(totals.expensePending)} a pagar` : "tudo pago"}
-        >
-          <Money cents={totals.expense} />
-        </Tile>
-        <Tile label="Resultado do mês" note={result >= 0 ? "sobrou" : "faltou"}>
-          <Money cents={result} signed />
-        </Tile>
-      </div>
+      {view ? (
+        <MonthPanel v={view} />
+      ) : (
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <Tile
+            label="Saldo em contas"
+            note={<>{cash.length} conta{cash.length === 1 ? "" : "s"} · <Link href="/patrimonio" className="font-medium text-primary">patrimônio {formatMoney(netWorth(active).net)}</Link></>}
+          >
+            <Money cents={balance} />
+          </Tile>
+          <Tile
+            label="Receitas do mês"
+            note={totals.incomePending ? `${formatMoney(totals.incomePending)} a receber` : "tudo recebido"}
+          >
+            <Money cents={totals.income} />
+          </Tile>
+          <Tile
+            label="Despesas do mês"
+            note={totals.expensePending ? `${formatMoney(totals.expensePending)} a pagar` : "tudo pago"}
+          >
+            <Money cents={totals.expense} />
+          </Tile>
+          <Tile label="Resultado do mês" note={result >= 0 ? "sobrou" : "faltou"}>
+            <Money cents={result} signed />
+          </Tile>
+        </div>
+      )}
 
       {free && (
         <section className="card mt-3">
@@ -110,9 +116,6 @@ export default async function DashboardPage({
               {free.free > 0
                 ? <>dá para gastar <b className="tabular-nums text-text">{formatMoney(free.perDay)}</b> por dia nos próximos {free.days} {free.days === 1 ? "dia" : "dias"}</>
                 : <span className="font-medium text-expense">faltam {formatMoney(-free.free)} para cobrir o que vence até lá</span>}
-            </p>
-            <p className="text-sm text-muted">
-              Previsão para o fim do mês: <b className="tabular-nums text-text">{formatMoney(free.endOfMonth)}</b>
             </p>
           </div>
           <details className="mt-3 text-sm">
@@ -134,8 +137,8 @@ export default async function DashboardPage({
               {free.nextIncome
                 ? `Vale até a véspera do próximo recebimento previsto (${free.nextIncome.label}, ${formatDate(free.nextIncome.date)}).`
                 : "Sem recebimento previsto cadastrado, a conta vai até o fim do mês."}{" "}
-              Compras no cartão entram pela fatura em aberto, uma única vez. A previsão do fim do mês soma o que falta receber e
-              tira o que falta pagar no mês.
+              Compras no cartão entram pela fatura em aberto, uma única vez. Custos fixos que se repetem todo mês e ainda não
+              caíram entram como previstos.
             </p>
           </details>
         </section>
