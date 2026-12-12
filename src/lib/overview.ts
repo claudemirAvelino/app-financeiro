@@ -3,7 +3,7 @@ import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, categories, dismissedInsights, goals, transactions } from "@/db/schema";
 import { isCashType } from "./accountTypes";
-import { invoiceDueDate } from "./cards";
+import { invoiceDueDate, invoiceLeft } from "./cards";
 import { addDays, addMonthsToMonth, monthEnd, monthOf, monthStart, todayISO } from "./dates";
 import { freeBalance, type Commitment } from "./freeBalance";
 import { buildInsights, type InsightTx } from "./insights";
@@ -37,11 +37,10 @@ export async function freeBalanceData(householdId: string, preloaded?: AccountWi
     .map((p) => ({ date: p.date, amount: p.amount, label: p.description, kind: "bill" as const }));
   for (const card of active.filter((a) => a.type === "credit_card")) {
     for (const inv of invoices.filter((i) => i.cardId === card.id)) {
-      const open = inv.total - inv.paid;
+      const open = invoiceLeft(inv.total, inv.paid);
       const due = invoiceDueDate(inv.month, card.dueDay ?? 10);
       // Fatura vencida há mais de 10 dias e ainda "aberta" quase sempre é pagamento que o banco não casou.
-      // Menos de R$ 1,00 em aberto é resto de arredondamento do banco, não conta a pagar.
-      if (open < 100 || due < addDays(today, -10) || due > horizon) continue;
+      if (open <= 0 || due < addDays(today, -10) || due > horizon) continue;
       commitments.push({ date: due, amount: open, label: `Fatura ${card.name}`, kind: "invoice" });
     }
   }

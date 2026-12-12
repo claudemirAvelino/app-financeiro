@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { isUUID, ownedAccount } from "@/lib/guards";
 import { getAccounts, invoiceTotals, listTransactions } from "@/lib/queries";
 import { formatDate, formatMonth, isMonth, todayISO } from "@/lib/dates";
-import { invoiceDueDate, invoiceMonthFor } from "@/lib/cards";
+import { invoiceDueDate, invoiceLeft, invoiceMonthFor } from "@/lib/cards";
 import { formatMoney } from "@/lib/money";
 import { MonthNav } from "@/components/MonthNav";
 import { TxList } from "@/components/TxList";
@@ -37,7 +37,7 @@ export default async function CardPage({
   ]);
   const total = totals[0]?.total ?? 0;
   const paid = totals[0]?.paid ?? 0;
-  const left = total - paid;
+  const left = invoiceLeft(total, paid);
   const due = invoiceDueDate(month, card.dueDay ?? 10);
   const firstCash = accounts.find((a) => !a.archived && isCashType(a.type));
   const purchases = rows.filter((r) => r.type !== "transfer");

@@ -16,6 +16,15 @@ export function invoiceMonthFor(
   return dueDay > closingDay ? closingMonth : addMonthsToMonth(closingMonth, 1);
 }
 
+/**
+ * Quanto falta pagar de uma fatura. Diferença de menos de R$ 1,00 é arredondamento de parcelas
+ * (o banco cobra 2.153,62 e as compras somam 2.153,63) e conta como fatura paga.
+ */
+export function invoiceLeft(total: number, paid: number): number {
+  const left = total - paid;
+  return paid > 0 && left < 100 ? 0 : Math.max(0, left);
+}
+
 /** Data de vencimento de uma fatura. */
 export function invoiceDueDate(invoiceMonth: string, dueDay: number): string {
   const [y, m] = invoiceMonth.split("-").map(Number);

@@ -3,7 +3,7 @@ import { isCashType } from "@/lib/accountTypes";
 import { requireUser } from "@/lib/auth";
 import { fixedCardCosts, getAccounts, getRecurrences, invoiceTotals, listTransactions } from "@/lib/queries";
 import { formatDate, formatMonth, monthEnd, monthStart, resolveMonth, todayISO } from "@/lib/dates";
-import { invoiceDueDate } from "@/lib/cards";
+import { invoiceDueDate, invoiceLeft } from "@/lib/cards";
 import { formatMoney } from "@/lib/money";
 import { MonthNav } from "@/components/MonthNav";
 import { BillList, RecurrenceList } from "@/components/BillChecklist";
@@ -41,12 +41,12 @@ export default async function BillsPage({
     })
     .filter((i) => i.total > 0 || i.paid > 0);
 
-  const invoicesDone = cardInvoices.filter((i) => i.paid >= i.total).length;
+  const invoicesDone = cardInvoices.filter((i) => invoiceLeft(i.total, i.paid) === 0).length;
   const totalItems = toPay.length + cardInvoices.length;
   const doneItems = toPay.filter((b) => b.paid).length + invoicesDone;
   const remaining =
     toPay.filter((b) => !b.paid).reduce((s, b) => s + b.amount, 0) +
-    cardInvoices.reduce((s, i) => s + Math.max(0, i.total - i.paid), 0);
+    cardInvoices.reduce((s, i) => s + invoiceLeft(i.total, i.paid), 0);
 
   return (
     <>
@@ -90,7 +90,7 @@ export default async function BillsPage({
           <h2 className="h2 mb-2 mt-6">Faturas de cartão</h2>
           <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
             {cardInvoices.map(({ card, total, paid, due }) => {
-              const left = total - paid;
+              const left = invoiceLeft(total, paid);
               const done = left <= 0;
               return (
                 <li key={card.id} className="flex items-center gap-3 px-3 py-3">
