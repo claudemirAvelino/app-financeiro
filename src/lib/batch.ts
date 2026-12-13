@@ -21,6 +21,10 @@ const accountSchema = z.object({
   closingDay: z.number().int().min(1).max(31).optional(),
   dueDay: z.number().int().min(1).max(31).optional(),
   creditLimitCents: z.number().int().nonnegative().optional(),
+  /** Só para bens (type asset): quanto custou, quando foi comprado e observações. */
+  purchaseValueCents: z.number().int().nonnegative().optional(),
+  purchasedOn: date.optional(),
+  notes: z.string().max(1000).optional(),
 });
 
 const categorySchema = z.object({
@@ -115,6 +119,9 @@ export async function runBatch(
       closingDay: isCard ? a.closingDay : null,
       dueDay: isCard ? a.dueDay : null,
       creditLimit: isCard ? a.creditLimitCents ?? null : null,
+      purchaseValue: a.type === "asset" ? a.purchaseValueCents ?? null : null,
+      purchasedOn: a.type === "asset" ? a.purchasedOn ?? null : null,
+      notes: a.notes ?? null,
     });
     out.accounts.push({ index, status: "created" });
   }

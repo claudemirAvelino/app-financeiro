@@ -16,7 +16,7 @@ const spec = {
   openapi: "3.1.0",
   info: {
     title: "Meu Financeiro — API",
-    version: "1.2.0",
+    version: "1.3.0",
     description:
       "Valores sempre em centavos inteiros (R$ 12,34 = 1234). Datas AAAA-MM-DD, meses AAAA-MM, fuso America/Sao_Paulo. " +
       "A API só registra dados; não faz pagamentos. Editar e excluir lançamentos exige permissão write, respeita mês fechado e fica na auditoria. " +
@@ -44,7 +44,7 @@ const spec = {
       parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
       patch: {
         summary: "Altera campos de um lançamento",
-        description: "Permissão: write. Envie só os campos a mudar: amountCents, date, description, account, toAccount, category, center, paid, invoiceMonth, notes. Devolve o antes e o depois.",
+        description: "Permissão: write. Envie só os campos a mudar: type (converte despesa ou receita em transferência e vice-versa), amountCents, date, description, account, toAccount, category, center, paid, invoiceMonth, notes. Devolve o antes e o depois.",
         requestBody: { required: true, content: json({ type: "object" }, { category: "Mercado", paid: true }) },
         responses: { ...ok("Lançamento alterado."), "400": error("Campo inválido."), "404": error("Lançamento não encontrado."), "409": error("Mês fechado.") },
       },
