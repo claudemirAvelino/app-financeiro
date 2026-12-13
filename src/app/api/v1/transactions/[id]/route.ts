@@ -13,6 +13,8 @@ type Row = typeof transactions.$inferSelect;
 
 const patchSchema = z
   .object({
+    /** Converte o lançamento: despesa ou receita vira transferência (informe a outra conta) e vice-versa. */
+    type: z.enum(["income", "expense", "transfer"]),
     amountCents: z.number().int().positive().max(1_000_000_000),
     date: z.string().refine(isISODate, "data inválida (use AAAA-MM-DD)"),
     description: z.string().trim().min(1).max(200),
@@ -83,19 +85,30 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!account) return Response.json({ error: `conta "${d.account}" não existe` }, { status: 400 });
     set.accountId = account.id;
   }
+  const type = d.type ?? tx.type;
+  if (d.type !== undefined && d.type !== tx.type) {
+    if (tx.installmentGroup || tx.recurrenceId) return Response.json({ error: "Parcelas e contas fixas não podem mudar de tipo." }, { status: 400 });
+    set.type = d.type;
+    set.categoryId = null;
+    if (d.type === "transfer") { set.fixed = false; set.bill = false; }
+    else set.toAccountId = null;
+  }
   if (d.toAccount !== undefined) {
-    if (tx.type !== "transfer") return Response.json({ error: "toAccount só vale para transferências." }, { status: 400 });
+    if (type !== "transfer") return Response.json({ error: "toAccount só vale para transferências." }, { status: 400 });
     const to = byName(d.toAccount);
     if (!to) return Response.json({ error: `conta "${d.toAccount}" não existe` }, { status: 400 });
     set.toAccountId = to.id;
   }
-  if ((set.accountId ?? tx.accountId) === (set.toAccountId ?? tx.toAccountId)) {
+  const toId = set.toAccountId !== undefined ? set.toAccountId : tx.toAccountId;
+  if (type === "transfer" && !toId) return Response.json({ error: "Transferência precisa de toAccount." }, { status: 400 });
+  if ((set.accountId ?? tx.accountId) === toId) {
     return Response.json({ error: "Origem e destino não podem ser a mesma conta." }, { status: 400 });
   }
   if (d.category !== undefined) {
     if (d.category === null) set.categoryId = null;
     else {
-      const kind = tx.type === "income" ? "income" : "expense";
+      if (type === "transfer") return Response.json({ error: "Transferência não tem categoria." }, { status: 400 });
+      const kind = type === "income" ? "income" : "expense";
       const all = await db.select().from(categories).where(eq(categories.householdId, auth.householdId));
       const cat = all.find((c) => c.kind === kind && same(c.name, d.category!));
       if (!cat) return Response.json({ error: `categoria "${d.category}" não existe` }, { status: 400 });
@@ -112,7 +125,12 @@ export async function PATCH(request: Request, { params }: Context) {
     }
   }
   if (d.invoiceMonth !== undefined) set.invoiceMonth = d.invoiceMonth;
-  else if (tx.type !== "transfer" && (d.date !== undefined || d.account !== undefined)) {
+  else if (d.type !== undefined && d.type !== tx.type) {
+    // Ao mudar de tipo, a fatura é recalculada: compra em cartão entra na fatura; o resto sai.
+    set.invoiceMonth = type !== "transfer" && account?.type === "credit_card"
+      ? invoiceMonthFor(d.date ?? tx.date, account.closingDay ?? 1, account.dueDay ?? 10)
+      : null;
+  } else if (tx.type !== "transfer" && (d.date !== undefined || d.account !== undefined)) {
     // Compra que muda de data ou de conta vai para a fatura certa (ou sai de fatura, se não for cartão).
     set.invoiceMonth = account?.type === "credit_card"
       ? invoiceMonthFor(d.date ?? tx.date, account.closingDay ?? 1, account.dueDay ?? 10)
