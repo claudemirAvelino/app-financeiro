@@ -154,6 +154,11 @@ export const recurrences = pgTable("recurrences", {
   endDate: date("end_date"),
   generatedUntil: date("generated_until"),
   active: boolean("active").notNull().default(true),
+  // Recebimento (ou pagamento) em partes: cada lançamento do banco cuja descrição contém este texto
+  // abate a previsão do mês até ela zerar (ex.: "JR SISTEMAS" para a renda que chega em vários Pix).
+  matchPattern: text("match_pattern"),
+  // true = o valor muda todo mês (água, luz): o valor cadastrado é só estimativa até a conta chegar.
+  variable: boolean("variable").notNull().default(false),
 });
 
 // Centro de custo (casa, cada veículo, cada animal…) ou projeto (reforma, viagem, compra grande).
@@ -340,9 +345,28 @@ export const splits = pgTable(
     amount: integer("amount").notNull(),
     paid: boolean("paid").notNull().default(false),
     paidAt: date("paid_at"),
+    // Receita (Pix, depósito) com que a pessoa pagou a parte dela: é reembolso, não renda.
+    paymentTransactionId: uuid("payment_transaction_id").references(() => transactions.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("splits_household_idx").on(t.householdId), index("splits_transaction_idx").on(t.transactionId)],
+);
+
+// Divisão automática: toda despesa cuja descrição contém `pattern` é dividida com `person`.
+export const splitRules = pgTable(
+  "split_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    pattern: text("pattern").notNull(),
+    person: text("person").notNull(),
+    // Parte da pessoa em centésimos de por cento (5000 = metade).
+    shareBps: integer("share_bps").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("split_rules_household_idx").on(t.householdId)],
 );
 
 /** OAuth grants dedicated to MCP; revoking the original API key cascades. */

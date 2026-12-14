@@ -16,7 +16,7 @@ const spec = {
   openapi: "3.1.0",
   info: {
     title: "Meu Financeiro — API",
-    version: "1.4.0",
+    version: "1.5.0",
     description:
       "Valores sempre em centavos inteiros (R$ 12,34 = 1234). Datas AAAA-MM-DD, meses AAAA-MM, fuso America/Sao_Paulo. " +
       "A API só registra dados; não faz pagamentos. Editar e excluir lançamentos exige permissão write, respeita mês fechado e fica na auditoria. " +
@@ -67,6 +67,15 @@ const spec = {
         summary: "Encerra uma conta fixa",
         description: "Permissão: write. Apaga os lançamentos ainda não pagos e para de gerar novos; os já pagos ficam.",
         responses: { ...ok("Conta fixa encerrada."), "404": error("Conta fixa não encontrada.") },
+      },
+    },
+    "/api/v1/split-rules": {
+      get: { summary: "Divisões automáticas cadastradas", description: "Permissão: read.", responses: ok("Lista de divisões automáticas.") },
+      post: {
+        summary: "Cria uma divisão automática de gasto com outra pessoa",
+        description: "Permissão: write. Toda despesa cuja descrição contém `pattern` passa a ser dividida com `person`; o Pix do mesmo valor em nome dela, até 45 dias depois, é tratado como reembolso (não renda). Aplica na hora aos últimos meses.",
+        requestBody: { required: true, content: json({ type: "object" }, { pattern: "STREAMING EXEMPLO", person: "Fulano de Tal", percent: 50 }) },
+        responses: { ...ok("Divisão criada e aplicada."), "400": error("Campo inválido.") },
       },
     },
     "/api/v1/planning": {

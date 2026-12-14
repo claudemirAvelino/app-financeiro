@@ -1,11 +1,13 @@
 import "server-only";
-import { and, asc, desc, eq, gte, ilike, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { accounts, apiKeys, budgets, categories, centers, goals, recurrences, rules, splits, transactions, users } from "@/db/schema";
 import { addMonthsToMonth, monthEnd, monthOf, monthStart, todayISO } from "./dates";
 import { occurrencesBetween } from "./recurrence";
 import { invoiceMonthFor } from "./cards";
+import { CASH_TYPES } from "./accountTypes";
+import { settleInParts } from "./settle";
 
 export type AccountWithBalance = typeof accounts.$inferSelect & { balance: number };
 
@@ -93,6 +95,7 @@ export async function materializeRecurrences(householdId: string): Promise<void>
       );
     });
   }
+  if (pending.length > 0) await settleInParts(householdId);
 }
 
 export type TxFilters = {
@@ -109,14 +112,30 @@ export type TxFilters = {
   offset?: number;
   installmentsOnly?: boolean;
   centerId?: string;
+  /**
+   * Custo do mês ("AAAA-MM"), pelo que sai das contas: despesas das contas do dia a dia com data no mês
+   * e lançamentos do cartão (compras e estornos) das faturas que vencem no mês. Ignora from/to.
+   */
+  costMonth?: string;
+  /** Só lançamentos ligados a uma conta fixa (previsões e pagamentos que a quitaram). */
+  recurringOnly?: boolean;
 };
 
 const toAccount = alias(accounts, "to_account");
 
 export async function listTransactions(householdId: string, f: TxFilters = {}) {
   const conds = [eq(transactions.householdId, householdId)];
-  if (f.from) conds.push(gte(transactions.date, f.from));
-  if (f.to) conds.push(lte(transactions.date, f.to));
+  if (f.costMonth) {
+    conds.push(
+      or(
+        and(inArray(accounts.type, CASH_TYPES), eq(transactions.type, "expense"), gte(transactions.date, monthStart(f.costMonth)), lte(transactions.date, monthEnd(f.costMonth))),
+        and(eq(accounts.type, "credit_card"), eq(transactions.invoiceMonth, f.costMonth), inArray(transactions.type, ["expense", "income"])),
+      )!,
+    );
+  } else {
+    if (f.from) conds.push(gte(transactions.date, f.from));
+    if (f.to) conds.push(lte(transactions.date, f.to));
+  }
   if (f.accountId) {
     conds.push(or(eq(transactions.accountId, f.accountId), eq(transactions.toAccountId, f.accountId))!);
   }
@@ -126,6 +145,7 @@ export async function listTransactions(householdId: string, f: TxFilters = {}) {
   if (f.q) conds.push(ilike(transactions.description, `%${f.q.replace(/[%_\\]/g, "\\$&")}%`));
   if (f.installmentsOnly) conds.push(sql`${transactions.installmentGroup} is not null`);
   if (f.billsOnly) conds.push(eq(transactions.bill, true));
+  if (f.recurringOnly) conds.push(sql`${transactions.recurrenceId} is not null`);
   if (f.centerId) conds.push(eq(transactions.centerId, f.centerId));
   if (f.invoice) {
     conds.push(eq(transactions.invoiceMonth, f.invoice.month));
@@ -300,6 +320,9 @@ export async function getRecurrences(householdId: string) {
       amount: recurrences.amount,
       description: recurrences.description,
       paymentInfo: recurrences.paymentInfo,
+      matchPattern: recurrences.matchPattern,
+      variable: recurrences.variable,
+      accountId: recurrences.accountId,
       frequency: recurrences.frequency,
       startDate: recurrences.startDate,
       endDate: recurrences.endDate,

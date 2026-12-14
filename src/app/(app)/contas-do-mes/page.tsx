@@ -1,14 +1,22 @@
-import Link from "next/link";
 import { isCashType } from "@/lib/accountTypes";
 import { requireUser } from "@/lib/auth";
-import { fixedCardCosts, getAccounts, getRecurrences, invoiceTotals, listTransactions } from "@/lib/queries";
-import { formatDate, formatMonth, monthEnd, monthStart, resolveMonth, todayISO } from "@/lib/dates";
+import {
+  fixedCardCosts,
+  getAccounts,
+  getRecurrences,
+  invoiceTotals,
+  listTransactions,
+  materializeRecurrences,
+} from "@/lib/queries";
+import { addMonthsToMonth, formatDate, formatMonth, monthEnd, monthStart, resolveMonth, todayISO } from "@/lib/dates";
 import { invoiceDueDate, invoiceLeft } from "@/lib/cards";
 import { formatMoney } from "@/lib/money";
 import { MonthNav } from "@/components/MonthNav";
 import { BillList, RecurrenceList } from "@/components/BillChecklist";
 import { NewTransactionButton } from "@/components/AppData";
 import { Empty, Money, PageHeader, Progress } from "@/components/ui";
+import { MainCosts, type MainCostRow } from "@/components/MainCosts";
+import { settleInParts } from "@/lib/settle";
 
 export const metadata = { title: "Contas do mês" };
 
@@ -21,12 +29,19 @@ export default async function BillsPage({
   const hid = user.householdId;
   const month = resolveMonth((await searchParams).m);
   const today = todayISO();
-  const [all, accounts, invoices, recurrences, fixedCosts] = await Promise.all([
+  // Pagamentos que já chegaram do banco quitam as contas fixas identificadas pelo extrato.
+  // O layout também gera as contas fixas, mas roda em paralelo: garante que existam antes da baixa.
+  await materializeRecurrences(hid);
+  await settleInParts(hid);
+  const nextMonth = addMonthsToMonth(month, 1);
+  const [all, accounts, invoices, recurrences, fixedCosts, recurring, nextInvoices] = await Promise.all([
     listTransactions(hid, { from: monthStart(month), to: monthEnd(month), billsOnly: true }),
     getAccounts(hid),
     invoiceTotals(hid, { month }),
     getRecurrences(hid),
     fixedCardCosts(hid, month),
+    listTransactions(hid, { from: monthStart(month), to: monthEnd(month), recurringOnly: true }),
+    invoiceTotals(hid, { month: nextMonth }),
   ]);
   const fixedTotal = fixedCosts.reduce((s, f) => s + f.amount, 0);
   const byDue = [...all].sort((a, b) => Number(a.paid) - Number(b.paid) || a.date.localeCompare(b.date));
@@ -40,6 +55,43 @@ export default async function BillsPage({
       return { card, total: inv?.total ?? 0, paid: inv?.paid ?? 0, due: invoiceDueDate(month, card.dueDay ?? 10) };
     })
     .filter((i) => i.total > 0 || i.paid > 0);
+
+  // Principais custos: faturas que vencem no mês e as contas fixas de despesa (empréstimos primeiro).
+  const isLoan = (d: string) => /emprest|financ|presta/i.test(d.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+  const mainRows: MainCostRow[] = [
+    ...cardInvoices.map(({ card, total, paid, due }): MainCostRow => ({
+      kind: "invoice", key: card.id, label: `Fatura ${card.name}`, href: `/contas/${card.id}?m=${month}`, total,
+      left: invoiceLeft(total, paid), due,
+      nextOpen: Math.max(0, nextInvoices.find((i) => i.cardId === card.id)?.total ?? 0),
+      nextLabel: `fatura de ${formatMonth(nextMonth, true)}`,
+      pay: firstCash
+        ? { fromAccountId: firstCash.id, toAccountId: card.id, invoiceMonth: month, description: `Fatura ${card.name} · ${formatMonth(month, true)}` }
+        : null,
+    })),
+    ...recurrences
+      .filter((r) => r.type === "expense")
+      .sort((a, b) => Number(isLoan(b.description)) - Number(isLoan(a.description)) || b.amount - a.amount)
+      .map((r): MainCostRow => {
+        const mine = recurring.filter((t) => t.recurrenceId === r.id && t.type === "expense");
+        const open = mine.filter((t) => !t.paid);
+        const done = mine.filter((t) => t.paid);
+        const onCard = done.find((t) => t.accountType === "credit_card");
+        const first = open[0] ?? done[0];
+        return {
+          kind: "bill", key: r.id, label: r.description,
+          pendingId: open[0]?.id ?? done.find((t) => t.bill && t.accountType !== "credit_card")?.id ?? null,
+          date: first?.date ?? null,
+          amount: open.length ? open[0].amount : done.reduce((s, t) => s + t.amount, 0),
+          paid: open.length === 0 && done.length > 0,
+          estimate: r.amount, variable: r.variable,
+          paidNote: onCard ? `no cartão ${onCard.accountName} · entra na fatura` : null,
+          accountName: first?.accountName ?? r.accountName,
+        };
+      }),
+  ];
+
+  const mainRecurrences = new Set(recurrences.filter((r) => r.type === "expense").map((r) => r.id));
+  const otherToPay = toPay.filter((b) => !b.recurrenceId || !mainRecurrences.has(b.recurrenceId));
 
   const invoicesDone = cardInvoices.filter((i) => invoiceLeft(i.total, i.paid) === 0).length;
   const totalItems = toPay.length + cardInvoices.length;
@@ -56,6 +108,8 @@ export default async function BillsPage({
           + Nova conta
         </NewTransactionButton>
       </PageHeader>
+
+      {mainRows.length > 0 && <MainCosts rows={mainRows} monthLabel={formatMonth(month).split(" ")[0].toLowerCase()} />}
 
       <section className="card mb-4">
         {totalItems === 0 ? (
@@ -75,54 +129,15 @@ export default async function BillsPage({
         )}
       </section>
 
-      <h2 className="h2 mb-2">A pagar</h2>
-      {toPay.length === 0 ? (
+      <h2 className="h2 mb-2">{mainRows.length > 0 ? "Outras contas a pagar" : "A pagar"}</h2>
+      {otherToPay.length === 0 ? (
         <Empty>
-          Nenhuma conta cadastrada para este mês. Use “+ Nova conta” para cadastrar aluguel, luz, internet, um Pix que
-          você faz todo mês… e marque aqui conforme for pagando.
+          {mainRows.length > 0
+            ? "Nenhuma outra conta neste mês."
+            : "Nenhuma conta cadastrada para este mês. Use “+ Nova conta” para cadastrar aluguel, luz, internet, um Pix que você faz todo mês… e marque aqui conforme for pagando."}
         </Empty>
       ) : (
-        <BillList bills={toPay} />
-      )}
-
-      {cardInvoices.length > 0 && (
-        <>
-          <h2 className="h2 mb-2 mt-6">Faturas de cartão</h2>
-          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
-            {cardInvoices.map(({ card, total, paid, due }) => {
-              const left = invoiceLeft(total, paid);
-              const done = left <= 0;
-              return (
-                <li key={card.id} className="flex items-center gap-3 px-3 py-3">
-                  <span className={`flex size-6 shrink-0 items-center justify-center rounded border text-sm ${done ? "border-primary bg-primary text-primary-fg" : "border-border"}`} aria-hidden>
-                    {done ? "✓" : ""}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <Link href={`/contas/${card.id}?m=${month}`} className={`block truncate text-sm font-medium hover:underline ${done ? "text-muted line-through" : ""}`}>
-                      Fatura {card.name}
-                    </Link>
-                    <p className="text-xs text-muted">
-                      {done ? <span className="text-income">✓ paga</span> : due < today ? <span className="font-medium text-expense">Venceu em {formatDate(due)}</span> : <>Vence em {formatDate(due)}</>}
-                      {paid > 0 && !done && ` · já pago ${formatMoney(paid)}`}
-                    </p>
-                  </div>
-                  <Money cents={total} className={`text-sm font-semibold ${done ? "text-muted" : ""}`} />
-                  {!done && firstCash && (
-                    <NewTransactionButton
-                      className="btn btn-sm"
-                      initial={{
-                        type: "transfer", accountId: firstCash.id, toAccountId: card.id, amount: left, date: today,
-                        description: `Fatura ${card.name} · ${formatMonth(month, true)}`, invoiceMonth: month, title: "Pagar fatura",
-                      }}
-                    >
-                      Pagar
-                    </NewTransactionButton>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </>
+        <BillList bills={otherToPay} />
       )}
 
       {fixedCosts.length > 0 && (

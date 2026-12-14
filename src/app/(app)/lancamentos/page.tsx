@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getAccounts, getCategories, getCenters, listTransactions } from "@/lib/queries";
-import { monthEnd, monthStart, resolveMonth } from "@/lib/dates";
+import { addMonthsToMonth, formatMonth, monthEnd, monthStart, resolveMonth } from "@/lib/dates";
 import { isUUID } from "@/lib/guards";
 import { MonthNav } from "@/components/MonthNav";
 import { TxList } from "@/components/TxList";
@@ -25,6 +25,8 @@ export default async function TransactionsPage({
   const status = ["paid", "pending"].includes(one("status") ?? "") ? (one("status") as "paid" | "pending") : undefined;
   const q = one("q")?.slice(0, 80);
   const centro = isUUID(one("centro")) ? one("centro") : undefined;
+  // Custo do mês da tela inicial: em conta pela data, cartão pela fatura que vence no mês.
+  const custo = one("custo") === "1" && !centro ? "1" : undefined;
 
   // Com centro ou projeto escolhido a lista mostra todos os meses: um projeto atravessa vários.
   const [accounts, categories, centers, rows] = await Promise.all([
@@ -34,23 +36,30 @@ export default async function TransactionsPage({
     listTransactions(user.householdId, {
       ...(centro ? {} : { from: monthStart(month), to: monthEnd(month) }),
       accountId: conta, categoryId: categoria, type: tipo, status, q, centerId: centro,
+      costMonth: custo ? month : undefined,
     }),
   ]);
   const center = centers.find((c) => c.id === centro);
   const income = rows.filter((r) => r.type === "income").reduce((s, r) => s + r.amount, 0);
   const expense = rows.filter((r) => r.type === "expense").reduce((s, r) => s + r.amount, 0);
-  const filtered = Boolean(conta || categoria || tipo || status || q || centro);
+  const filtered = Boolean(conta || categoria || tipo || status || q || centro || custo);
+  const monthName = formatMonth(month).split(" ")[0].toLowerCase();
+  // Custo: o que saiu em conta + compras do cartão das faturas do mês, menos os estornos no cartão.
+  const cardRows = rows.filter((r) => r.accountType === "credit_card");
+  const cardCost = cardRows.reduce((s, r) => s + (r.type === "expense" ? r.amount : -r.amount), 0);
+  const cashCost = rows.filter((r) => r.accountType !== "credit_card").reduce((s, r) => s + r.amount, 0);
 
   return (
     <>
       <PageHeader title="Lançamentos">
-        <MonthNav month={month} basePath="/lancamentos" params={{ conta, categoria, tipo, status, q, centro }} />
+        <MonthNav month={month} basePath="/lancamentos" params={{ conta, categoria, tipo, status, q, centro, custo }} />
         <NewTransactionButton>+ Novo</NewTransactionButton>
       </PageHeader>
 
       <form className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" action="/lancamentos">
         <input type="hidden" name="m" value={month} />
         {centro && <input type="hidden" name="centro" value={centro} />}
+        {custo && <input type="hidden" name="custo" value={custo} />}
         <input name="q" defaultValue={q} placeholder="Buscar descrição" className="input col-span-2 sm:col-span-1" aria-label="Buscar" />
         <select name="conta" defaultValue={conta ?? ""} className="input" aria-label="Conta">
           <option value="">Todas as contas</option>
@@ -82,6 +91,27 @@ export default async function TransactionsPage({
           {center.kind === "project" ? "Projeto" : "Centro de custo"}: <b>{center.name}</b> · todos os meses.{" "}
           <Link href={`/lancamentos?m=${month}`} className="font-medium text-primary">Ver tudo</Link>
         </p>
+      )}
+
+      {custo && (
+        <div className="card mb-4 text-sm">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p>
+              <b>Custo de {monthName}</b>: o que sai das contas no mês. Despesas em conta pela data e, no cartão, as compras das
+              faturas que vencem em {monthName} (feitas em {formatMonth(addMonthsToMonth(month, -1)).split(" ")[0].toLowerCase()}).
+            </p>
+            <Link href={`/lancamentos?m=${month}`} className="shrink-0 font-medium text-primary">Ver todos do mês</Link>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">
+            <span className="text-muted">Em conta <Money cents={cashCost} className="ml-1 font-semibold text-text" /></span>
+            <span className="text-muted">Faturas do cartão <Money cents={cardCost} className="ml-1 font-semibold text-text" /></span>
+            <span className="text-muted">Total <Money cents={cashCost + cardCost} className="ml-1 font-semibold text-text" /></span>
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            No mês atual, o painel da tela inicial também soma os custos fixos que ainda não caíram (financiamento, seguro…),
+            que ainda não são lançamentos.
+          </p>
+        </div>
       )}
 
       <div className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">

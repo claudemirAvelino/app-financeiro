@@ -110,6 +110,9 @@ export type RecurrenceRow = {
   categoryId: string | null;
   accountName: string;
   categoryName: string | null;
+  matchPattern: string | null;
+  variable: boolean;
+  accountId: string;
 };
 
 export function RecurrenceList({ items }: { items: RecurrenceRow[] }) {
@@ -125,6 +128,8 @@ export function RecurrenceList({ items }: { items: RecurrenceRow[] }) {
                 {FREQUENCY_LABEL[r.frequency]} · {r.accountName}
                 {r.categoryName && ` · ${r.categoryName}`}
                 {r.paymentInfo && ` · ${r.paymentInfo}`}
+                {r.variable && " · varia todo mês"}
+                {r.matchPattern && ` · baixa pelo extrato: “${r.matchPattern}”`}
               </p>
             </div>
             <span className={`shrink-0 text-sm font-semibold tabular-nums ${r.type === "income" ? "text-income" : ""}`}>
@@ -168,6 +173,22 @@ function RecurrenceDialog({ item, onClose }: { item: RecurrenceRow; onClose: () 
           <label className="label" htmlFor="rec-pay">Como pagar (chave Pix, boleto, débito automático…)</label>
           <textarea id="rec-pay" name="paymentInfo" rows={2} maxLength={500} className="input py-2" defaultValue={item.paymentInfo ?? ""} />
         </div>
+        <div>
+          <label className="label" htmlFor="rec-match">{item.type === "income" ? "Recebe em partes? Texto que aparece no extrato" : "Texto que aparece no extrato (dá baixa sozinho)"}</label>
+          <input id="rec-match" name="matchPattern" className="input" defaultValue={item.matchPattern ?? ""} maxLength={60} placeholder="ex.: JR SISTEMAS" />
+          <p className="mt-1 text-xs text-muted">
+            {item.type === "income"
+              ? "Opcional. Cada lançamento do banco com esse texto abate o valor previsto do mês, mesmo vindo em vários Pix. A previsão fica só com o que falta e some quando o valor é atingido."
+              : "Opcional. Quando o pagamento com esse texto aparecer no extrato (em conta ou no cartão), a conta do mês fica paga com o valor real."}
+          </p>
+        </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="variable" defaultChecked={item.variable} className="mt-0.5 size-5 accent-primary" />
+          <span>
+            O valor muda todo mês (água, luz)
+            <span className="block text-xs text-muted">O valor acima vira estimativa; o de cada mês você informa em Contas do mês.</span>
+          </span>
+        </label>
         <p className="text-xs text-muted">As mudanças valem para os próximos lançamentos ainda não pagos.</p>
         {error && <p role="alert" className="text-sm text-expense">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">

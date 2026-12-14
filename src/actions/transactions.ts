@@ -11,6 +11,7 @@ import { parseMoney } from "@/lib/money";
 import { addDays, isISODate, isMonth, todayISO } from "@/lib/dates";
 import { invoiceMonthFor } from "@/lib/cards";
 import { insertNewTransaction } from "@/lib/createTx";
+import { settleInParts } from "@/lib/settle";
 import type { FormState } from "./auth";
 
 function str(fd: FormData, key: string): string {
@@ -164,6 +165,9 @@ export async function saveRecurrence(_: FormState, fd: FormData): Promise<FormSt
   const description = str(fd, "description").slice(0, 200);
   if (!description) return { error: "Informe uma descrição." };
   const paymentInfo = str(fd, "paymentInfo").slice(0, 500) || null;
+  const matchPattern = str(fd, "matchPattern").slice(0, 60) || null;
+  const variable = fd.get("variable") === "on";
+  if (matchPattern && matchPattern.replace(/[^\p{L}\p{N}]/gu, "").length < 3) return { error: "O texto do extrato precisa ter pelo menos 3 letras." };
   let categoryId: string | null = null;
   const cid = str(fd, "categoryId");
   if (cid) {
@@ -173,10 +177,10 @@ export async function saveRecurrence(_: FormState, fd: FormData): Promise<FormSt
   }
   const today = todayISO();
   await db.transaction(async (tx) => {
-    await tx.update(recurrences).set({ amount, description, paymentInfo, categoryId }).where(eq(recurrences.id, id));
+    await tx.update(recurrences).set({ amount, description, paymentInfo, categoryId, matchPattern, variable }).where(eq(recurrences.id, id));
     await tx
       .update(transactions)
-      .set({ amount, description, paymentInfo, categoryId })
+      .set({ ...(variable ? {} : { amount }), description, paymentInfo, categoryId })
       .where(
         and(
           eq(transactions.recurrenceId, id),
@@ -184,6 +188,8 @@ export async function saveRecurrence(_: FormState, fd: FormData): Promise<FormSt
         ),
       );
   });
+  // Previsão em partes: abate na hora o que já chegou do banco no mês.
+  if (matchPattern) await settleInParts(hid);
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -215,4 +221,25 @@ export async function deleteRecurrence(id: string): Promise<void> {
     await tx.delete(recurrences).where(eq(recurrences.id, id));
   });
   revalidatePath("/", "layout");
+}
+
+/** Valor deste mês de uma conta ainda não paga (água, luz: a conta chegou com outro valor). */
+export async function setBillAmount(id: string, input: string): Promise<{ error?: string }> {
+  const user = await requireUser();
+  if (!isUUID(id)) return { error: "Conta inválida." };
+  const amount = parseMoney(input);
+  if (!amount || amount <= 0) return { error: "Informe um valor maior que zero." };
+  const [row] = await db
+    .select({ date: transactions.date, paid: transactions.paid })
+    .from(transactions)
+    .where(and(eq(transactions.id, id), eq(transactions.householdId, user.householdId)));
+  if (!row) return { error: "Conta não encontrada." };
+  const closed = await closedMonthError(user.householdId, row.date);
+  if (closed) return { error: closed };
+  await db
+    .update(transactions)
+    .set({ amount, updatedAt: new Date(), updatedBy: user.id })
+    .where(and(eq(transactions.id, id), eq(transactions.householdId, user.householdId)));
+  revalidatePath("/", "layout");
+  return {};
 }

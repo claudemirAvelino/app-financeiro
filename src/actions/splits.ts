@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { splits, transactions } from "@/db/schema";
+import { splitRules, splits, transactions } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { todayISO } from "@/lib/dates";
 import { isUUID } from "@/lib/guards";
@@ -80,4 +80,12 @@ export async function setSplitPaid(id: string, paid: boolean): Promise<void> {
     .set({ paid, paidAt: paid ? todayISO() : null })
     .where(and(eq(splits.id, id), eq(splits.householdId, user.householdId)));
   revalidatePath("/", "layout");
+}
+
+/** Encerra uma divisão automática. As divisões já feitas continuam como estão. */
+export async function removeSplitRule(id: string): Promise<void> {
+  const user = await requireUser();
+  if (!isUUID(id)) return;
+  await db.delete(splitRules).where(and(eq(splitRules.id, id), eq(splitRules.householdId, user.householdId)));
+  revalidatePath("/dividir");
 }
