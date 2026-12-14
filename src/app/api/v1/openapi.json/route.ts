@@ -16,7 +16,7 @@ const spec = {
   openapi: "3.1.0",
   info: {
     title: "Meu Financeiro — API",
-    version: "1.3.0",
+    version: "1.4.0",
     description:
       "Valores sempre em centavos inteiros (R$ 12,34 = 1234). Datas AAAA-MM-DD, meses AAAA-MM, fuso America/Sao_Paulo. " +
       "A API só registra dados; não faz pagamentos. Editar e excluir lançamentos exige permissão write, respeita mês fechado e fica na auditoria. " +
@@ -53,6 +53,20 @@ const spec = {
         description: "Permissão: write. `scope=following` exclui também as parcelas seguintes do mesmo parcelamento. Devolve o que foi excluído. Lançamento vindo do banco pode voltar na próxima sincronização.",
         parameters: [{ name: "scope", in: "query", schema: { type: "string", enum: ["one", "following"] } }],
         responses: { ...ok("Lançamentos excluídos."), "404": error("Lançamento não encontrado."), "409": error("Mês fechado.") },
+      },
+    },
+    "/api/v1/recurrences/{id}": {
+      parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+      patch: {
+        summary: "Altera valor, descrição ou dia de uma conta fixa",
+        description: "Permissão: write. Campos: amountCents, description, day (dia do mês). Reflete nos lançamentos ainda não pagos. Os ids vêm de /api/v1/context.",
+        requestBody: { required: true, content: json({ type: "object" }, { day: 12 }) },
+        responses: { ...ok("Conta fixa alterada."), "400": error("Campo inválido."), "404": error("Conta fixa não encontrada.") },
+      },
+      delete: {
+        summary: "Encerra uma conta fixa",
+        description: "Permissão: write. Apaga os lançamentos ainda não pagos e para de gerar novos; os já pagos ficam.",
+        responses: { ...ok("Conta fixa encerrada."), "404": error("Conta fixa não encontrada.") },
       },
     },
     "/api/v1/planning": {
