@@ -13,6 +13,7 @@ import { invoiceMonthFor } from "@/lib/cards";
 import { ACCOUNT_TYPE_LABEL } from "@/lib/defaults";
 import { formatMoney } from "@/lib/money";
 import { AccountButton } from "@/components/AccountDialog";
+import { BenefitSpend } from "@/components/BenefitSpend";
 import { Empty, Money, PageHeader, Progress } from "@/components/ui";
 
 export const metadata = { title: "Contas e cartões" };
@@ -72,6 +73,11 @@ export default async function AccountsPage() {
           <p className="mb-2 text-xs text-muted">
             Verba para alimentação, combustível e refeições fora. Não entra no saldo em contas, na renda nem no patrimônio.
           </p>
+          {benefits.some((a) => !a.archived) && (
+            <div className="card mb-3 [&>form]:mt-0 [&>form]:border-0 [&>form]:pt-0">
+              <BenefitSpend benefits={benefits.filter((a) => !a.archived).map((a) => ({ id: a.id, name: a.name, balance: a.balance }))} today={todayISO()} />
+            </div>
+          )}
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {benefits.map((a) => (
               <li key={a.id} className={`card ${a.archived ? "opacity-60" : ""}`}>
