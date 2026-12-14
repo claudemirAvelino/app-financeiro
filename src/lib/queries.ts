@@ -197,6 +197,9 @@ export async function listTransactions(householdId: string, f: TxFilters = {}) {
 export type TxRow = Awaited<ReturnType<typeof listTransactions>>[number];
 
 /** Totais de receita e despesa (pagos e pendentes) de um mês. */
+/** Lançamentos em conta de vale não entram em receita nem despesa: é verba, não dinheiro. */
+const NOT_BENEFIT = sql`${transactions.accountId} not in (select a.id from accounts a where a.type = 'benefit')`;
+
 export async function monthTotals(householdId: string, month: string) {
   return periodTotals(householdId, monthStart(month), monthEnd(month));
 }
@@ -213,6 +216,7 @@ export async function periodTotals(householdId: string, from: string, to: string
       and(
         eq(transactions.householdId, householdId),
         ne(transactions.type, "transfer"),
+        NOT_BENEFIT,
         gte(transactions.date, from),
         lte(transactions.date, to),
       ),
@@ -279,6 +283,7 @@ export async function monthlyHistory(householdId: string, month: string, n = 6) 
       and(
         eq(transactions.householdId, householdId),
         ne(transactions.type, "transfer"),
+        NOT_BENEFIT,
         gte(transactions.date, monthStart(first)),
         lte(transactions.date, monthEnd(month)),
       ),

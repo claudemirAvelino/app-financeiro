@@ -4,13 +4,17 @@ import type { AccountType } from "@/db/schema";
 export const CASH_TYPES: AccountType[] = ["checking", "savings", "cash"];
 export const isCashType = (type: AccountType) => CASH_TYPES.includes(type);
 
-export type WealthGroup = "cash" | "invested" | "asset" | "debt";
+/** Vales e benefícios: verba para alimentação, combustível etc. Não é saldo, renda nem patrimônio. */
+export const isBenefitType = (type: AccountType) => type === "benefit";
+
+export type WealthGroup = "cash" | "invested" | "asset" | "debt" | "benefit";
 
 /** Onde cada tipo de conta entra no patrimônio. Cartão e empréstimo são dívida. */
 export function wealthGroup(type: AccountType): WealthGroup {
   if (type === "investment") return "invested";
   if (type === "asset") return "asset";
   if (type === "credit_card" || type === "loan") return "debt";
+  if (type === "benefit") return "benefit";
   return "cash";
 }
 
@@ -24,6 +28,7 @@ export function netWorth(list: { type: AccountType; balance: number }[]): NetWor
   const out = { cash: 0, invested: 0, assets: 0, debts: 0, total: 0, net: 0 };
   for (const a of list) {
     const group = wealthGroup(a.type);
+    if (group === "benefit") continue;
     if (a.balance < 0) out.debts += -a.balance;
     else if (group === "invested") out.invested += a.balance;
     else if (group === "asset") out.assets += a.balance;

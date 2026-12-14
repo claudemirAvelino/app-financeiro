@@ -34,7 +34,7 @@ export async function freeBalanceData(householdId: string, preloaded?: AccountWi
   const active = accs.filter((a) => !a.archived);
   const cash = active.filter((a) => isCashType(a.type)).reduce((s, a) => s + a.balance, 0);
   const commitments: Commitment[] = pending
-    .filter((p) => p.type === "expense" && p.accountType !== "credit_card")
+    .filter((p) => p.type === "expense" && p.accountType !== "credit_card" && p.accountType !== "benefit")
     .map((p) => ({ date: p.date, amount: p.amount, label: p.description, kind: "bill" as const }));
   // Custos fixos que se repetem todo mês e ainda não caíram (financiamento, seguro…), mesmo sem cadastro.
   for (const e of expectedBills) commitments.push({ date: e.date, amount: e.amount, label: `${e.label} (previsto)`, kind: "bill" });
@@ -48,7 +48,7 @@ export async function freeBalanceData(householdId: string, preloaded?: AccountWi
     }
   }
   const expectedIncome = pending
-    .filter((p) => p.type === "income" && p.date >= today)
+    .filter((p) => p.type === "income" && p.date >= today && p.accountType !== "benefit")
     .map((p) => ({ date: p.date, amount: p.amount, label: p.description }));
   return {
     cash,

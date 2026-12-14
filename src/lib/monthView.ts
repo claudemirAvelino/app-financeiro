@@ -134,7 +134,8 @@ export function buildMonthView(i: MVInput) {
 
   // ---- Renda
   const fixedIncome = i.recurrences
-    .filter((r) => r.type === "income")
+    // Crédito de vale não é renda: é verba que já tem destino (alimentação, combustível).
+    .filter((r) => r.type === "income" && r.accountType !== "benefit")
     .map((r) => ({ label: r.description, amount: Math.round(r.amount * MONTHLY_FACTOR[r.frequency]) }));
   const monthIncome = i.txs.filter((t) => t.type === "income" && inMonth(t) && isCash(t.accountType));
   const received = monthIncome.filter((t) => t.paid).reduce((s, t) => s + t.amount, 0);

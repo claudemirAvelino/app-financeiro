@@ -31,6 +31,7 @@ export default async function AccountsPage() {
   const today = todayISO();
   const cash = accounts.filter((a) => isCashType(a.type));
   const cards = accounts.filter((a) => a.type === "credit_card");
+  const benefits = accounts.filter((a) => a.type === "benefit");
   const total = cash.filter((a) => !a.archived).reduce((s, a) => s + a.balance, 0);
 
   return (
@@ -60,6 +61,33 @@ export default async function AccountsPage() {
             </li>
           ))}
         </ul>
+      )}
+
+      {benefits.length > 0 && (
+        <>
+          <div className="mb-2 mt-8 flex items-baseline justify-between">
+            <h2 className="h2">Vales e benefícios</h2>
+            <p className="text-sm text-muted">Total <Money cents={benefits.filter((a) => !a.archived).reduce((s, a) => s + a.balance, 0)} className="ml-1 font-semibold" /></p>
+          </div>
+          <p className="mb-2 text-xs text-muted">
+            Verba para alimentação, combustível e refeições fora. Não entra no saldo em contas, na renda nem no patrimônio.
+          </p>
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {benefits.map((a) => (
+              <li key={a.id} className={`card ${a.archived ? "opacity-60" : ""}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{a.name}</p>
+                    <p className="text-xs text-muted">{ACCOUNT_TYPE_LABEL[a.type]}{a.archived && " · arquivada"}</p>
+                  </div>
+                  <AccountButton className="btn btn-sm" initial={a}>Editar</AccountButton>
+                </div>
+                <p className="mt-3 text-2xl font-semibold"><Money cents={a.balance} signed /></p>
+                <Link href={`/lancamentos?conta=${a.id}`} className="mt-2 inline-block text-sm font-medium text-primary">Ver lançamentos</Link>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <h2 className="h2 mb-2 mt-8">Cartões de crédito</h2>

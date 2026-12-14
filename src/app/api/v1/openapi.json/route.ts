@@ -16,7 +16,7 @@ const spec = {
   openapi: "3.1.0",
   info: {
     title: "Meu Financeiro — API",
-    version: "1.5.0",
+    version: "1.6.0",
     description:
       "Valores sempre em centavos inteiros (R$ 12,34 = 1234). Datas AAAA-MM-DD, meses AAAA-MM, fuso America/Sao_Paulo. " +
       "A API só registra dados; não faz pagamentos. Editar e excluir lançamentos exige permissão write, respeita mês fechado e fica na auditoria. " +
@@ -76,6 +76,15 @@ const spec = {
         description: "Permissão: write. Toda despesa cuja descrição contém `pattern` passa a ser dividida com `person`; o Pix do mesmo valor em nome dela, até 45 dias depois, é tratado como reembolso (não renda). Aplica na hora aos últimos meses.",
         requestBody: { required: true, content: json({ type: "object" }, { pattern: "STREAMING EXEMPLO", person: "Fulano de Tal", percent: 50 }) },
         responses: { ...ok("Divisão criada e aplicada."), "400": error("Campo inválido.") },
+      },
+    },
+    "/api/v1/accounts/{id}": {
+      parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+      patch: {
+        summary: "Altera nome, tipo ou arquiva uma conta",
+        description: "Permissão: write. `type` troca entre checking, savings, cash e benefit (vale: não entra em saldo, renda nem patrimônio).",
+        requestBody: { required: true, content: json({ type: "object" }, { type: "benefit" }) },
+        responses: { ...ok("Conta alterada."), "400": error("Campo inválido."), "404": error("Conta não encontrada.") },
       },
     },
     "/api/v1/planning": {

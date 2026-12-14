@@ -31,7 +31,7 @@ export async function saveAccount(_: FormState, fd: FormData): Promise<FormState
   const name = str(fd, "name").slice(0, 60);
   if (!name) return { error: "Informe o nome." };
   const type = str(fd, "type") as AccountType;
-  if (!["checking", "savings", "cash", "credit_card", "investment", "asset", "loan"].includes(type)) return { error: "Tipo inválido." };
+  if (!["checking", "savings", "cash", "credit_card", "investment", "asset", "loan", "benefit"].includes(type)) return { error: "Tipo inválido." };
   const isWealth = type === "investment" || type === "asset" || type === "loan";
   const isCard = type === "credit_card";
 
