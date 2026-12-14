@@ -60,7 +60,8 @@ export const bankConnections = pgTable(
 );
 
 // investment = aplicações; asset = bens (imóvel, veículo); loan = empréstimo/financiamento (saldo negativo).
-export type AccountType = "checking" | "savings" | "cash" | "credit_card" | "investment" | "asset" | "loan";
+// "benefit" = vale (refeição, alimentação, combustível): não é dinheiro em conta, é verba para gastos do dia a dia.
+export type AccountType = "checking" | "savings" | "cash" | "credit_card" | "investment" | "asset" | "loan" | "benefit";
 
 export const accounts = pgTable(
   "accounts",

@@ -32,6 +32,7 @@ export const ACCOUNT_TYPE_LABEL = {
   investment: "Investimento",
   asset: "Bem (imóvel, veículo…)",
   loan: "Empréstimo / financiamento",
+  benefit: "Vale / benefício",
 } as const;
 
 export const FREQUENCY_LABEL = {

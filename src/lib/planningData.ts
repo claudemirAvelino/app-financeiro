@@ -24,7 +24,8 @@ export async function planning(householdId: string, opts: { history?: number; ho
       })
       .from(transactions)
       .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-      .where(and(eq(transactions.householdId, householdId), ne(transactions.type, "transfer"), gte(transactions.date, `${first}-01`))),
+      // Conta de vale fica fora: o crédito não é renda e o que se paga com ele não sai do bolso.
+      .where(and(eq(transactions.householdId, householdId), ne(transactions.type, "transfer"), ne(accounts.type, "benefit"), gte(transactions.date, `${first}-01`))),
     db
       .select({ transactionId: splits.transactionId, total: sql<string>`sum(${splits.amount})` })
       .from(splits)
@@ -33,7 +34,10 @@ export async function planning(householdId: string, opts: { history?: number; ho
     db
       .select()
       .from(recurrences)
-      .where(and(eq(recurrences.householdId, householdId), eq(recurrences.active, true), inArray(recurrences.type, ["income", "expense"]))),
+      .where(and(
+        eq(recurrences.householdId, householdId), eq(recurrences.active, true), inArray(recurrences.type, ["income", "expense"]),
+        sql`${recurrences.accountId} not in (select a.id from accounts a where a.type = 'benefit')`,
+      )),
   ]);
   const shared = new Map(shares.map((s) => [s.transactionId, Number(s.total)]));
   // Só o que aconteceu de fato (pago) ou ainda vai acontecer; previsão vencida e não paga não entra.

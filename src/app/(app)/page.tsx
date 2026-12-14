@@ -61,6 +61,7 @@ export default async function DashboardPage({
   const active = accounts.filter((a) => !a.archived);
   const cash = active.filter((a) => isCashType(a.type));
   const cards = active.filter((a) => a.type === "credit_card");
+  const benefits = active.filter((a) => a.type === "benefit");
   const balance = cash.reduce((s, a) => s + a.balance, 0);
   const result = totals.income - totals.expense;
   const billsPaid = bills.filter((b) => b.paid).length;
@@ -149,6 +150,20 @@ export default async function DashboardPage({
               caíram entram como previstos.
             </p>
           </details>
+        </section>
+      )}
+
+      {benefits.length > 0 && (
+        <section className="card mt-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 className="text-xs text-muted">Vales para alimentação, combustível e refeições fora</h2>
+            <Link href="/contas" className="text-sm font-medium text-primary">Ver vales</Link>
+          </div>
+          <p className="mt-1 text-2xl font-semibold"><Money cents={benefits.reduce((s, a) => s + a.balance, 0)} /></p>
+          <p className="mt-1 text-sm text-muted">
+            {benefits.map((a) => `${a.name} ${formatMoney(a.balance)}`).join(" · ")}
+          </p>
+          <p className="mt-1 text-xs text-muted">Não entra no saldo em contas nem na renda: é verba que cobre esses gastos.</p>
         </section>
       )}
 

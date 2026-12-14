@@ -16,7 +16,7 @@ const cents = z.number().int().positive().max(1_000_000_000);
 
 const accountSchema = z.object({
   name: z.string().trim().min(1).max(60),
-  type: z.enum(["checking", "savings", "cash", "credit_card", "investment", "asset", "loan"]),
+  type: z.enum(["checking", "savings", "cash", "credit_card", "investment", "asset", "loan", "benefit"]),
   initialBalanceCents: z.number().int().optional(),
   closingDay: z.number().int().min(1).max(31).optional(),
   dueDay: z.number().int().min(1).max(31).optional(),

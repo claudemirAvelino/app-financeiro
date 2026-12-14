@@ -43,6 +43,7 @@ Chaves criadas em Ajustes têm permissão (só consulta ou consulta e cadastro) 
 | `PATCH` e `DELETE /api/v1/transactions/{id}` | altera ou exclui um lançamento (permissão de cadastro, mês aberto, fica na auditoria) |
 | `PATCH` e `DELETE /api/v1/recurrences/{id}` | altera valor, descrição ou dia de uma conta fixa, ou a encerra |
 | `GET` e `POST /api/v1/split-rules` | divisão automática de um gasto com outra pessoa; o Pix dela vira reembolso, não renda |
+| `PATCH /api/v1/accounts/{id}` | altera nome, tipo (inclusive para vale/benefício) ou arquiva uma conta |
 | `GET /api/v1/planning` | patrimônio, histórico mensal, projeção e parcelamentos |
 | `GET /api/v1/summary` | saldo livre, indicadores e alertas |
 | `POST /api/v1/simulate` | simula itens sobre a projeção, sem gravar |
