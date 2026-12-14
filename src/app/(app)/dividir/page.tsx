@@ -1,3 +1,7 @@
+import { eq } from "drizzle-orm";
+import { removeSplitRule } from "@/actions/splits";
+import { db } from "@/db";
+import { splitRules } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { getSplits } from "@/lib/queries";
 import { formatDate } from "@/lib/dates";
@@ -9,7 +13,10 @@ export const metadata = { title: "Gastos divididos" };
 
 export default async function SplitsPage() {
   const user = await requireUser();
-  const all = await getSplits(user.householdId);
+  const [all, rules] = await Promise.all([
+    getSplits(user.householdId),
+    db.select().from(splitRules).where(eq(splitRules.householdId, user.householdId)),
+  ]);
   const open = all.filter((s) => !s.paid);
   const byPerson = new Map<string, typeof all>();
   for (const s of all) byPerson.set(s.person, [...(byPerson.get(s.person) ?? []), s]);
@@ -44,6 +51,28 @@ export default async function SplitsPage() {
         </Empty>
       ) : (
         <SplitPeople people={people} />
+      )}
+      {rules.length > 0 && (
+        <section className="mt-6">
+          <h2 className="h2 mb-1">Divisões automáticas</h2>
+          <p className="mb-2 text-xs text-muted">
+            Todo gasto com esse texto na descrição já entra dividido. Quando chega o Pix da pessoa no valor da parte dela (até 45
+            dias depois), a parte é marcada como paga e o Pix conta como reembolso, não como renda.
+          </p>
+          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface text-sm">
+            {rules.map((r) => (
+              <li key={r.id} className="flex items-center gap-3 px-3 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{r.pattern}</span>
+                  <span className="text-xs text-muted">{(r.shareBps / 100).toLocaleString("pt-BR")}% com {r.person}</span>
+                </span>
+                <form action={removeSplitRule.bind(null, r.id)}>
+                  <button type="submit" className="btn btn-sm text-expense">Parar de dividir</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </>
   );

@@ -3,6 +3,7 @@ import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, recurrences, splits, transactions } from "@/db/schema";
 import { addMonthsToMonth, monthOf, todayISO } from "./dates";
+import { reimbursementIds } from "./splitRules";
 import { installmentPlans, monthlyBreakdown, project, type PlanRecurrence, type PlanTx } from "./planning";
 
 /** Tudo o que a tela de planejamento (e a API) mostra: sobra dos meses, projeção e parcelamentos. */
@@ -12,7 +13,8 @@ export async function planning(householdId: string, opts: { history?: number; ho
   const today = todayISO();
   const current = monthOf(today);
   const first = addMonthsToMonth(current, -(history - 1));
-  const [rows, shares, recs] = await Promise.all([
+  const [refunds, rows, shares, recs] = await Promise.all([
+    reimbursementIds(householdId),
     db
       .select({
         id: transactions.id, accountId: transactions.accountId, accountName: accounts.name, type: transactions.type,
@@ -36,7 +38,8 @@ export async function planning(householdId: string, opts: { history?: number; ho
   const shared = new Map(shares.map((s) => [s.transactionId, Number(s.total)]));
   // Só o que aconteceu de fato (pago) ou ainda vai acontecer; previsão vencida e não paga não entra.
   const txs: PlanTx[] = rows
-    .filter((r) => r.paid || r.date >= today)
+    // Reembolso de gasto dividido não é renda: o gasto já entra só com a nossa parte.
+    .filter((r) => (r.paid || r.date >= today) && !refunds.has(r.id))
     .map((r) => ({ ...r, type: r.type as "income" | "expense", amount: Math.max(0, r.amount - (shared.get(r.id) ?? 0)) }));
   const paidIds = new Set(rows.filter((r) => r.paid).map((r) => r.id));
   const done = txs.filter((t) => t.date <= today && paidIds.has(t.id));

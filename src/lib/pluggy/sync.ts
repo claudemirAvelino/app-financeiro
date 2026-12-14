@@ -9,6 +9,7 @@ import { CASH_TYPES, investmentMove } from "@/lib/accountTypes";
 import { pairOwnTransfers } from "@/lib/ownTransfers";
 import { snapshotBalances } from "@/lib/wealth";
 import { settleBills } from "@/lib/settle";
+import { applySplitRules } from "@/lib/splitRules";
 import { fetchAccounts, fetchBills, fetchInvestments, fetchItem, fetchLoans, type PluggyInvestment, type PluggyLoan, fetchTransactions, refreshItem, type PluggyItem } from "./client";
 import { PAYMENT_HASH_PREFIX, PENDING_HASH_PREFIX, billForPayment, billRefs, mapAccount, mapTransaction, toCents, txDate } from "./map";
 
@@ -450,6 +451,8 @@ export async function syncConnection(conn: Connection, opts: { refresh?: boolean
     const bankName = (viaAggregator ? firstAccount!.name.slice(prefix.length) : conn.connectorName).slice(0, 28).trim();
     synced.push(...(await syncWealth(conn, bankName, rawInvestments, rawLoans)));
     const ownTransfers = await matchOwnTransfers(hid);
+    // Divisões automáticas (ex.: assinatura rachada) e o Pix de quem paga a parte dele.
+    await applySplitRules(hid).catch(() => undefined);
 
     // Ancora o saldo no que o banco informa: o saldo inicial absorve tudo o que ficou fora do histórico importado.
     // No cartão, o saldo do banco é dívida, por isso entra negativo.

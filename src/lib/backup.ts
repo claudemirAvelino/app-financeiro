@@ -22,7 +22,7 @@ export async function exportBackup(householdId: string): Promise<Backup> {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Colunas que apontam para outro registro da cópia e precisam do id novo.
-const REFS = ["accountId", "toAccountId", "categoryId", "centerId", "recurrenceId", "transactionId"];
+const REFS = ["accountId", "toAccountId", "categoryId", "centerId", "recurrenceId", "transactionId", "paymentTransactionId"];
 // Colunas de data e hora, que no JSON viram texto.
 const TIMES = ["createdAt", "updatedAt"];
 
