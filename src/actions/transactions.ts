@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, gte, or } from "drizzle-orm";
 import { db } from "@/db";
-import { centers, recurrences, transactions, type TxType } from "@/db/schema";
+import { categories, centers, recurrences, transactions, type TxType } from "@/db/schema";
 import { closedMonthError } from "@/lib/closing";
 import { requireUser } from "@/lib/auth";
 import { isUUID, ownedAccount, ownedCategory } from "@/lib/guards";
@@ -242,4 +242,47 @@ export async function setBillAmount(id: string, input: string): Promise<{ error?
     .where(and(eq(transactions.id, id), eq(transactions.householdId, user.householdId)));
   revalidatePath("/", "layout");
   return {};
+}
+
+/** Tipos de gasto do registro rápido de vale e a categoria em que cada um cai. */
+const BENEFIT_KINDS: Record<string, { label: string; category: string }> = {
+  mercado: { label: "Mercado", category: "Mercado" },
+  refeicao: { label: "Refeição fora", category: "Alimentação fora" },
+  combustivel: { label: "Combustível", category: "Transporte" },
+  outro: { label: "Gasto com vale", category: "" },
+};
+
+/** Registro rápido de um gasto pago com vale: sai do saldo do vale, não das contas. */
+export async function spendBenefit(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const hid = user.householdId;
+  const account = isUUID(str(fd, "accountId")) ? await ownedAccount(hid, str(fd, "accountId")) : null;
+  if (!account || account.type !== "benefit" || account.archived) return { error: "Escolha o vale." };
+  const amount = parseMoney(str(fd, "amount"));
+  if (!amount || amount <= 0) return { error: "Informe um valor maior que zero." };
+  if (amount > 1_000_000_000) return { error: "Valor alto demais." };
+  const date = str(fd, "date") || todayISO();
+  if (!isISODate(date) || date > todayISO()) return { error: "Data inválida." };
+  const kind = BENEFIT_KINDS[str(fd, "kind")];
+  if (!kind) return { error: "Escolha o tipo de gasto." };
+  const closed = await closedMonthError(hid, date);
+  if (closed) return { error: closed };
+
+  let categoryId: string | null = null;
+  if (kind.category) {
+    const [cat] = await db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(and(eq(categories.householdId, hid), eq(categories.kind, "expense"), eq(categories.name, kind.category)));
+    categoryId = cat?.id ?? null;
+  }
+  const error = await insertNewTransaction({
+    householdId: hid, userId: user.id, account, type: "expense", amount, date,
+    description: str(fd, "description").slice(0, 200) || kind.label,
+    toAccountId: null, categoryId, invoiceMonth: null, paid: true, notes: null, paymentInfo: null,
+    installments: 1, repeat: "",
+  });
+  if (error) return { error };
+  revalidatePath("/", "layout");
+  return { ok: true };
 }

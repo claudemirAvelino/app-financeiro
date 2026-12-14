@@ -12,6 +12,7 @@ import { InsightList } from "@/components/Insights";
 import { invoiceMonthFor } from "@/lib/cards";
 import { formatMoney } from "@/lib/money";
 import { MonthNav } from "@/components/MonthNav";
+import { BenefitSpend } from "@/components/BenefitSpend";
 import { CategoryBars, MonthlyBars } from "@/components/charts";
 import { TxList } from "@/components/TxList";
 import { Empty, Money, PageHeader, Progress } from "@/components/ui";
@@ -164,6 +165,7 @@ export default async function DashboardPage({
             {benefits.map((a) => `${a.name} ${formatMoney(a.balance)}`).join(" · ")}
           </p>
           <p className="mt-1 text-xs text-muted">Não entra no saldo em contas nem na renda: é verba que cobre esses gastos.</p>
+          <BenefitSpend benefits={benefits.map((a) => ({ id: a.id, name: a.name, balance: a.balance }))} today={todayISO()} />
         </section>
       )}
 
