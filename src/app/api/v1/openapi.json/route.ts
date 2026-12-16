@@ -16,7 +16,7 @@ const spec = {
   openapi: "3.1.0",
   info: {
     title: "Meu Financeiro — API",
-    version: "1.7.0",
+    version: "1.7.1",
     description:
       "Valores sempre em centavos inteiros (R$ 12,34 = 1234). Datas AAAA-MM-DD, meses AAAA-MM, fuso America/Sao_Paulo. " +
       "A API só registra dados; não faz pagamentos. Editar e excluir lançamentos exige permissão write, respeita mês fechado e fica na auditoria. " +

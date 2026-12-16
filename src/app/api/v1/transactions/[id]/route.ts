@@ -30,6 +30,8 @@ const patchSchema = z
     /** Fatura (AAAA-MM) a que o lançamento pertence; null desvincula. */
     invoiceMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable(),
     notes: z.string().max(1000).nullable(),
+    /** null desliga da conta fixa um pagamento vindo do banco (ex.: boleto atrasado que não é a conta do mês). */
+    recurrence: z.null(),
   })
   .partial()
   .strict()
@@ -76,6 +78,11 @@ export async function PATCH(request: Request, { params }: Context) {
   if (d.description !== undefined) set.description = d.description;
   if (d.paid !== undefined) set.paid = d.paid;
   if (d.notes !== undefined) set.notes = d.notes;
+  if (d.recurrence === null && tx.recurrenceId) {
+    if (!tx.paid || !tx.importHash) return Response.json({ error: "Só pagamento vindo do banco pode ser desligado da conta fixa." }, { status: 400 });
+    set.recurrenceId = null;
+    set.bill = false;
+  }
 
   const accs = await db.select().from(accounts).where(eq(accounts.householdId, auth.householdId));
   const byName = (name: string) => accs.find((a) => !a.archived && same(a.name, name));
