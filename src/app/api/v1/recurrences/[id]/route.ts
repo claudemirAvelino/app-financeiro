@@ -5,6 +5,7 @@ import { recurrences, transactions } from "@/db/schema";
 import { authenticateApi, denied } from "@/lib/apiAuth";
 import { addDays, todayISO } from "@/lib/dates";
 import { isUUID } from "@/lib/guards";
+import { settleInParts } from "@/lib/settle";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -14,6 +15,10 @@ const patchSchema = z
     description: z.string().trim().min(1).max(200),
     /** Dia do mês do vencimento (ou do crédito). Em mês mais curto, vale o último dia. */
     day: z.number().int().min(1).max(31),
+    /** Trecho do extrato (nome de quem recebe ou paga) que dá baixa sozinho nesta conta; null desliga. */
+    matchPattern: z.string().trim().max(60).refine((v) => v.replace(/[^\p{L}\p{N}]/gu, "").length >= 3, "use pelo menos 3 letras").nullable(),
+    /** O valor muda todo mês (água, luz): a previsão é só uma estimativa. */
+    variable: z.boolean(),
   })
   .partial()
   .strict()
@@ -62,6 +67,8 @@ export async function PATCH(request: Request, { params }: Context) {
     const txSet: Partial<typeof transactions.$inferInsert> = {};
     if (d.amountCents !== undefined) { set.amount = d.amountCents; txSet.amount = d.amountCents; }
     if (d.description !== undefined) { set.description = d.description; txSet.description = d.description; }
+    if (d.matchPattern !== undefined) set.matchPattern = d.matchPattern;
+    if (d.variable !== undefined) set.variable = d.variable;
     if (Object.keys(txSet).length) await tx.update(transactions).set(txSet).where(openRows(rec.id));
     if (d.day !== undefined) {
       set.startDate = withDay(rec.startDate, d.day);
@@ -80,10 +87,16 @@ export async function PATCH(request: Request, { params }: Context) {
     }
     await tx.update(recurrences).set(set).where(eq(recurrences.id, rec.id));
   });
+  // Com o texto do extrato definido, os pagamentos que já vieram do banco dão baixa na hora.
+  const settled = d.matchPattern ? await settleInParts(auth.householdId) : 0;
   const [after] = await db.select().from(recurrences).where(eq(recurrences.id, rec.id));
   return Response.json({
-    recurrence: { id: after.id, description: after.description, amountCents: after.amount, frequency: after.frequency, startDate: after.startDate },
+    recurrence: {
+      id: after.id, description: after.description, amountCents: after.amount, frequency: after.frequency, startDate: after.startDate,
+      matchPattern: after.matchPattern, variable: after.variable,
+    },
     moved,
+    settled,
   });
 }
 

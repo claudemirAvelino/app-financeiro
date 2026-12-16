@@ -16,7 +16,7 @@ const spec = {
   openapi: "3.1.0",
   info: {
     title: "Meu Financeiro — API",
-    version: "1.6.0",
+    version: "1.7.0",
     description:
       "Valores sempre em centavos inteiros (R$ 12,34 = 1234). Datas AAAA-MM-DD, meses AAAA-MM, fuso America/Sao_Paulo. " +
       "A API só registra dados; não faz pagamentos. Editar e excluir lançamentos exige permissão write, respeita mês fechado e fica na auditoria. " +
@@ -59,7 +59,7 @@ const spec = {
       parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
       patch: {
         summary: "Altera valor, descrição ou dia de uma conta fixa",
-        description: "Permissão: write. Campos: amountCents, description, day (dia do mês). Reflete nos lançamentos ainda não pagos. Os ids vêm de /api/v1/context.",
+        description: "Permissão: write. Campos: amountCents, description, day (dia do mês), matchPattern (trecho do extrato que dá baixa sozinho; null desliga) e variable (valor muda todo mês). Reflete nos lançamentos ainda não pagos. Os ids vêm de /api/v1/context.",
         requestBody: { required: true, content: json({ type: "object" }, { day: 12 }) },
         responses: { ...ok("Conta fixa alterada."), "400": error("Campo inválido."), "404": error("Conta fixa não encontrada.") },
       },
