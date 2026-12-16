@@ -463,7 +463,7 @@ test("alertas: dobro só quando há lançamento digitado, assinatura candidata, 
   assert.equal(buildInsights(input, dismissed).some((i) => i.key.startsWith("sub")), false);
 });
 
-test("alertas: categoria acima da média exige três meses de base e contas concentradas exigem volume", async () => {
+test("alertas: categoria acima da média exige três meses de base e contas juntas só alertam quando falta saldo", async () => {
   const { buildInsights } = await import("../src/lib/insights");
   let n = 0;
   const tx = (date: string, amount: number) => ({
@@ -477,10 +477,18 @@ test("alertas: categoria acima da média exige três meses de base e contas conc
   assert.match(hit[0].title, /Lazer: R\$\s500,00 em Nov\/26, 150% acima/);
   // Sem um dos três meses de base não há amostra suficiente.
   assert.equal(buildInsights({ today: "2026-12-12", rows: full.slice(1), bills: [], projection, plans: [] }).length, 0);
-  const bills = ["2026-12-20", "2026-12-20", "2026-12-21", "2027-01-05"].map((date) => ({ date, amount: 10000, description: "Conta" }));
-  const conc = buildInsights({ today: "2026-12-12", rows: [], bills, projection, plans: [] });
-  assert.equal(conc.length, 1);
-  assert.match(conc[0].title, /3 contas vencem juntas a partir de 20\/12\/2026/);
+  // Contas juntas não são alerta por si só: só quando o saldo de hoje mais o que entra não cobre.
+  const out = ["2026-12-20", "2026-12-20", "2026-12-21", "2027-01-05"].map((date) => ({ date, amount: 10000, description: "Conta" }));
+  const flow = (cash: number, income: { date: string; amount: number }[] = []) =>
+    buildInsights({ today: "2026-12-12", rows: [], bills: [], projection, plans: [], cashflow: { cash, income, out } });
+  assert.equal(flow(40000).length, 0);
+  assert.equal(flow(5000, [{ date: "2026-12-15", amount: 40000 }]).length, 0);
+  // Entrada no mesmo dia do vencimento conta antes da saída.
+  assert.equal(flow(0, [{ date: "2026-12-20", amount: 30000 }, { date: "2027-01-05", amount: 10000 }]).length, 0);
+  const short = flow(15000, [{ date: "2027-01-02", amount: 50000 }]);
+  assert.equal(short.length, 1);
+  assert.match(short[0].title, /Pode faltar R\$\s150,00 em 21\/12\/2026/);
+  assert.match(short[0].detail, /negativo a partir de 20\/12\/2026/);
 });
 
 test("indicadores: fórmulas, denominador zero e dados ausentes", async () => {

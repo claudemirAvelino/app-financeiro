@@ -52,6 +52,8 @@ export async function freeBalanceData(householdId: string, preloaded?: AccountWi
     .map((p) => ({ date: p.date, amount: p.amount, label: p.description }));
   return {
     cash,
+    /** Tudo o que vence e tudo o que entra até o fim do mês que vem (base do alerta de falta de saldo). */
+    flow: { commitments, expectedIncome },
     ...freeBalance({
       today, cash, commitments, expectedIncome,
       reserved: reserves.reduce((s, r) => s + r.saved, 0), monthEnd: monthEnd(monthOf(today)),
@@ -63,7 +65,7 @@ export async function freeBalanceData(householdId: string, preloaded?: AccountWi
 export async function insightsData(householdId: string) {
   const today = todayISO();
   const since = monthStart(addMonthsToMonth(monthOf(today), -5));
-  const [rows, bills, plan, dismissed] = await Promise.all([
+  const [rows, bills, plan, free, dismissed] = await Promise.all([
     db
       .select({
         id: transactions.id, accountId: transactions.accountId, type: transactions.type, amount: transactions.amount,
@@ -83,11 +85,19 @@ export async function insightsData(householdId: string) {
       .from(transactions)
       .where(and(eq(transactions.householdId, householdId), eq(transactions.paid, false), eq(transactions.type, "expense"), gte(transactions.date, today))),
     planning(householdId),
+    freeBalanceData(householdId),
     db.select({ key: dismissedInsights.key }).from(dismissedInsights).where(eq(dismissedInsights.householdId, householdId)),
   ]);
   const txs: InsightTx[] = rows.map((r) => ({ ...r, type: r.type as "income" | "expense", imported: r.importHash !== null }));
   return buildInsights(
-    { today, rows: txs, bills, projection: plan.projection, plans: plan.installments.filter((p) => p.remaining >= 0) },
+    {
+      today, rows: txs, bills, projection: plan.projection, plans: plan.installments.filter((p) => p.remaining >= 0),
+      cashflow: {
+        cash: free.cash,
+        income: free.flow.expectedIncome,
+        out: free.flow.commitments.map((c) => ({ date: c.date, amount: c.amount, description: c.label })),
+      },
+    },
     new Set(dismissed.map((d) => d.key)),
   );
 }

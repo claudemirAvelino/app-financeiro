@@ -37,6 +37,8 @@ export type InsightInput = {
   bills: { date: string; amount: number; description: string }[];
   projection: Projection;
   plans: InstallmentPlan[];
+  /** Saldo de hoje e o que entra e sai (contas e faturas) nos próximos dias. Sem isto, não há alerta de falta de saldo. */
+  cashflow?: { cash: number; income: { date: string; amount: number }[]; out: { date: string; amount: number; description: string }[] };
 };
 
 const MIN_OVER = 10000; // R$ 100: abaixo disso a diferença não vira alerta
@@ -155,25 +157,35 @@ function subscriptionCandidates(i: InsightInput): Insight[] {
   return out;
 }
 
-/** Muitas contas vencendo juntas nos próximos 30 dias. */
-function dueConcentration(i: InsightInput): Insight[] {
+/**
+ * Contas vencendo juntas só importam quando o dinheiro não cobre: percorre os próximos 30 dias
+ * (saldo de hoje + o que entra − contas e faturas) e avisa no primeiro dia em que o saldo fica negativo.
+ * Contas que se repetem todo mês e cabem no saldo não geram alerta.
+ */
+function cashShortfall(i: InsightInput): Insight[] {
+  const f = i.cashflow;
+  if (!f) return [];
   const limit = addDays(i.today, 30);
-  const next = i.bills.filter((b) => b.date >= i.today && b.date <= limit);
-  const total = next.reduce((s, b) => s + b.amount, 0);
-  if (next.length < 4 || total === 0) return [];
-  let best: { start: string; sum: number; count: number } | null = null;
-  for (const b of next) {
-    const end = addDays(b.date, 2);
-    const inside = next.filter((x) => x.date >= b.date && x.date <= end);
-    const sum = inside.reduce((s, x) => s + x.amount, 0);
-    if (!best || sum > best.sum) best = { start: b.date, sum, count: inside.length };
+  // Atrasadas contam como se vencessem hoje.
+  const out = f.out.filter((o) => o.date <= limit).map((o) => ({ ...o, date: o.date < i.today ? i.today : o.date }));
+  const days = [...new Set(out.map((o) => o.date))].sort();
+  let worst: { date: string; balance: number } | null = null;
+  for (const day of days) {
+    // No mesmo dia, o que entra conta antes do que sai (salário e prestação no dia 15).
+    const balance =
+      f.cash +
+      f.income.filter((x) => x.date <= day && x.date <= limit).reduce((s, x) => s + x.amount, 0) -
+      out.filter((o) => o.date <= day).reduce((s, o) => s + o.amount, 0);
+    if (balance < 0 && (!worst || balance < worst.balance)) worst = { date: day, balance };
   }
-  if (!best || best.count < 3 || best.sum < total * 0.5) return [];
+  if (!worst || -worst.balance < MIN_OVER) return [];
+  const first = days.find((day) => day <= worst.date && f.cash + f.income.filter((x) => x.date <= day).reduce((s, x) => s + x.amount, 0) - out.filter((o) => o.date <= day).reduce((s, o) => s + o.amount, 0) < 0) ?? worst.date;
+  const big = out.filter((o) => o.date <= worst.date).sort((a, b) => b.amount - a.amount).slice(0, 3);
   return [{
-    key: `conc:${best.start}`, severity: "warn",
-    title: `${best.count} contas vencem juntas a partir de ${formatDate(best.start)}`,
-    detail: `Somam ${formatMoney(best.sum)}, ${Math.round((best.sum / total) * 100)}% de tudo o que vence nos próximos 30 dias. Vale conferir se o saldo cobre nesses dias.`,
-    href: `/contas-do-mes?m=${monthOf(best.start)}`,
+    key: `falta:${monthOf(first)}`, severity: "alert",
+    title: `Pode faltar ${formatMoney(-worst.balance)} em ${formatDate(worst.date)}`,
+    detail: `Somando o saldo de hoje e o que está previsto para entrar, as contas e faturas até esse dia passam do dinheiro disponível${first !== worst.date ? ` (o saldo fica negativo a partir de ${formatDate(first)})` : ""}. Maiores: ${big.map((o) => `${o.description} ${formatMoney(o.amount)}`).join(", ")}.`,
+    href: `/contas-do-mes?m=${monthOf(first)}`,
   }];
 }
 
@@ -207,7 +219,7 @@ const ORDER = { alert: 0, warn: 1, info: 2 } as const;
 /** Alertas por regras simples, cada um com valor, período e base de comparação. */
 export function buildInsights(input: InsightInput, dismissed: Set<string> = new Set()): Insight[] {
   return [
-    ...futureDeficit(input), ...duplicates(input), ...dueConcentration(input), ...endingInstallments(input),
+    ...futureDeficit(input), ...duplicates(input), ...cashShortfall(input), ...endingInstallments(input),
     ...fixedIncreases(input), ...aboveAverage(input), ...subscriptionCandidates(input),
   ]
     .filter((x) => !dismissed.has(x.key))
