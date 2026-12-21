@@ -16,7 +16,7 @@ const spec = {
   openapi: "3.1.0",
   info: {
     title: "Meu Financeiro — API",
-    version: "1.7.1",
+    version: "1.8.0",
     description:
       "Valores sempre em centavos inteiros (R$ 12,34 = 1234). Datas AAAA-MM-DD, meses AAAA-MM, fuso America/Sao_Paulo. " +
       "A API só registra dados; não faz pagamentos. Editar e excluir lançamentos exige permissão write, respeita mês fechado e fica na auditoria. " +
@@ -53,6 +53,14 @@ const spec = {
         description: "Permissão: write. `scope=following` exclui também as parcelas seguintes do mesmo parcelamento. Devolve o que foi excluído. Lançamento vindo do banco pode voltar na próxima sincronização.",
         parameters: [{ name: "scope", in: "query", schema: { type: "string", enum: ["one", "following"] } }],
         responses: { ...ok("Lançamentos excluídos."), "404": error("Lançamento não encontrado."), "409": error("Mês fechado.") },
+      },
+    },
+    "/api/v1/centers": {
+      post: {
+        summary: "Cria um centro de custo ou projeto",
+        description: "Permissão: write. Campos: name, kind (center ou project), budgetCents, startDate, endDate, notes. Reenviar o mesmo nome não duplica. Para ligar um lançamento, use PATCH no lançamento com o campo center.",
+        requestBody: { required: true, content: json({ type: "object" }, { name: "Reforma", kind: "project" }) },
+        responses: { ...ok("Centro já existia."), "201": { description: "Centro criado." }, "400": error("Campo inválido.") },
       },
     },
     "/api/v1/recurrences/{id}": {
