@@ -10,6 +10,12 @@ import { Empty, Money, PageHeader, Progress } from "@/components/ui";
 
 export const metadata = { title: "Centros e projetos" };
 
+// Dinheiro posto num bem (compra do carro para revenda, reforma) é transferência para a conta do bem,
+// mas é custo do projeto; o que volta do bem para a conta (parte do sócio) entra como devolução.
+const ASSET = (id: typeof transactions.accountId | typeof transactions.toAccountId) => sql`(select a.type from accounts a where a.id = ${id}) = 'asset'`;
+const COST = sql`(${transactions.type} = 'expense' or (${transactions.type} = 'transfer' and ${ASSET(transactions.toAccountId)}))`;
+const REFUND = sql`(${transactions.type} = 'income' or (${transactions.type} = 'transfer' and ${ASSET(transactions.accountId)}))`;
+
 export default async function CentersPage() {
   const user = await requireUser();
   const month = monthOf(todayISO());
@@ -19,11 +25,11 @@ export default async function CentersPage() {
     db
       .select({
         centerId: transactions.centerId,
-        month: sql<string>`coalesce(sum(case when ${transactions.type} = 'expense' and to_char(${transactions.date}, 'YYYY-MM') = ${month} then ${transactions.amount} end), 0)`,
-        year: sql<string>`coalesce(sum(case when ${transactions.type} = 'expense' and to_char(${transactions.date}, 'YYYY') = ${year} then ${transactions.amount} end), 0)`,
-        paid: sql<string>`coalesce(sum(case when ${transactions.type} = 'expense' and ${transactions.paid} then ${transactions.amount} end), 0)`,
-        pending: sql<string>`coalesce(sum(case when ${transactions.type} = 'expense' and not ${transactions.paid} then ${transactions.amount} end), 0)`,
-        refunds: sql<string>`coalesce(sum(case when ${transactions.type} = 'income' then ${transactions.amount} end), 0)`,
+        month: sql<string>`coalesce(sum(case when ${COST} and to_char(${transactions.date}, 'YYYY-MM') = ${month} then ${transactions.amount} end), 0)`,
+        year: sql<string>`coalesce(sum(case when ${COST} and to_char(${transactions.date}, 'YYYY') = ${year} then ${transactions.amount} end), 0)`,
+        paid: sql<string>`coalesce(sum(case when ${COST} and ${transactions.paid} then ${transactions.amount} end), 0)`,
+        pending: sql<string>`coalesce(sum(case when ${COST} and not ${transactions.paid} then ${transactions.amount} end), 0)`,
+        refunds: sql<string>`coalesce(sum(case when ${REFUND} then ${transactions.amount} end), 0)`,
         count: sql<number>`count(*)::int`,
       })
       .from(transactions)
