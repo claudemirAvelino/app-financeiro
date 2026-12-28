@@ -4,17 +4,21 @@ import { db } from "@/db";
 import { transactions } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { formatDate, formatMonth, monthOf, todayISO } from "@/lib/dates";
+import { partnership } from "@/lib/partnership";
 import { getCenters } from "@/lib/queries";
 import { CenterButton } from "@/components/Centers";
 import { Empty, Money, PageHeader, Progress } from "@/components/ui";
 
 export const metadata = { title: "Centros e projetos" };
 
+const formatShare = (bps: number) => `${String(bps / 100).replace(".", ",")}%`;
+
 // Dinheiro posto num bem (compra do carro para revenda, reforma) é transferência para a conta do bem,
 // mas é custo do projeto; o que volta do bem para a conta (parte do sócio) entra como devolução.
 const ASSET = (id: typeof transactions.accountId | typeof transactions.toAccountId) => sql`(select a.type from accounts a where a.id = ${id}) = 'asset'`;
 const COST = sql`(${transactions.type} = 'expense' or (${transactions.type} = 'transfer' and ${ASSET(transactions.toAccountId)}))`;
-const REFUND = sql`(${transactions.type} = 'income' or (${transactions.type} = 'transfer' and ${ASSET(transactions.accountId)}))`;
+const INCOME = sql`${transactions.type} = 'income'`;
+const BACK = sql`(${transactions.type} = 'transfer' and ${ASSET(transactions.accountId)})`;
 
 export default async function CentersPage() {
   const user = await requireUser();
@@ -29,7 +33,8 @@ export default async function CentersPage() {
         year: sql<string>`coalesce(sum(case when ${COST} and to_char(${transactions.date}, 'YYYY') = ${year} then ${transactions.amount} end), 0)`,
         paid: sql<string>`coalesce(sum(case when ${COST} and ${transactions.paid} then ${transactions.amount} end), 0)`,
         pending: sql<string>`coalesce(sum(case when ${COST} and not ${transactions.paid} then ${transactions.amount} end), 0)`,
-        refunds: sql<string>`coalesce(sum(case when ${REFUND} then ${transactions.amount} end), 0)`,
+        income: sql<string>`coalesce(sum(case when ${INCOME} then ${transactions.amount} end), 0)`,
+        back: sql<string>`coalesce(sum(case when ${BACK} then ${transactions.amount} end), 0)`,
         count: sql<number>`count(*)::int`,
       })
       .from(transactions)
@@ -38,7 +43,7 @@ export default async function CentersPage() {
   ]);
   const of = (id: string) => {
     const t = totals.find((x) => x.centerId === id);
-    return { month: Number(t?.month ?? 0), year: Number(t?.year ?? 0), paid: Number(t?.paid ?? 0), pending: Number(t?.pending ?? 0), refunds: Number(t?.refunds ?? 0), count: t?.count ?? 0 };
+    return { month: Number(t?.month ?? 0), year: Number(t?.year ?? 0), paid: Number(t?.paid ?? 0), pending: Number(t?.pending ?? 0), income: Number(t?.income ?? 0), back: Number(t?.back ?? 0), count: t?.count ?? 0 };
   };
   const centers = list.filter((c) => c.kind === "center");
   const projects = list.filter((c) => c.kind === "project");
@@ -87,7 +92,10 @@ export default async function CentersPage() {
         <ul className="grid gap-3 lg:grid-cols-2">
           {projects.map((p) => {
             const t = of(p.id);
-            const spent = t.paid - t.refunds;
+            // Sociedade: o que voltou do bem para a conta é a parte que o sócio já mandou, não devolução.
+            const shared = p.partnerName && p.partnerShareBps ? partnership({ paid: t.paid, income: t.income, back: t.back, partnerPaid: p.partnerPaid ?? 0, shareBps: p.partnerShareBps }) : null;
+            const refunds = t.income + (shared ? 0 : t.back);
+            const spent = t.paid - t.income - t.back;
             const committed = spent + t.pending;
             const financial = p.budget ? Math.round((spent / p.budget) * 100) : null;
             return (
@@ -110,12 +118,30 @@ export default async function CentersPage() {
                     <dd className={`font-semibold ${p.budget && committed > p.budget ? "text-expense" : ""}`}>{p.budget ? <Money cents={Math.abs(p.budget - committed)} /> : "—"}</dd>
                   </div>
                 </dl>
+                {shared && (
+                  <div className="mt-3 rounded-xl bg-surface-2 p-3">
+                    <p className="text-xs text-muted">Em sociedade com {p.partnerName} · {formatShare(p.partnerShareBps!)} dele</p>
+                    <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+                      <div><dt className="text-xs text-muted">Custo total</dt><dd className="font-semibold"><Money cents={shared.total} /></dd></div>
+                      <div><dt className="text-xs text-muted">Sua parte</dt><dd className="font-semibold"><Money cents={shared.mine} /></dd></div>
+                      <div><dt className="text-xs text-muted">Parte de {p.partnerName}</dt><dd className="font-semibold"><Money cents={shared.theirs} /></dd></div>
+                      <div>
+                        <dt className="text-xs text-muted">{shared.owed > 0 ? `${p.partnerName} te deve` : shared.owed < 0 ? `Você deve a ${p.partnerName}` : "Acerto"}</dt>
+                        <dd className={`font-semibold ${shared.owed > 0 ? "text-income" : shared.owed < 0 ? "text-expense" : ""}`}>{shared.owed === 0 ? "em dia" : <Money cents={Math.abs(shared.owed)} />}</dd>
+                      </div>
+                    </dl>
+                    <p className="mt-2 text-xs text-muted">
+                      {p.partnerName} já colocou <Money cents={shared.theirPaid} />
+                      {p.partnerPaid ? <> (<Money cents={p.partnerPaid} /> pagos direto por ele)</> : null}; você colocou <Money cents={spent} /> do seu bolso.
+                    </p>
+                  </div>
+                )}
                 {p.budget ? <div className="mt-3"><Progress value={committed} max={p.budget} tone={committed > p.budget ? "expense" : committed > p.budget * 0.9 ? "warning" : "primary"} /></div> : null}
                 <p className="mt-2 text-xs text-muted">
                   {financial !== null && <>Execução financeira {financial}% (pago ÷ orçamento)</>}
                   {p.progress !== null && <>{financial !== null ? " · " : ""}execução física {p.progress}% (informada por você)</>}
                   {p.initialBudget && p.budget && p.initialBudget !== p.budget && <> · orçamento inicial <Money cents={p.initialBudget} />, revisado em <Money cents={p.budget - p.initialBudget} signed /></>}
-                  {t.refunds > 0 && <> · <Money cents={t.refunds} /> em devoluções já descontados</>}
+                  {refunds > 0 && <> · <Money cents={refunds} /> em devoluções já descontados</>}
                 </p>
                 {p.notes && <p className="mt-2 whitespace-pre-line text-xs text-muted">{p.notes}</p>}
                 <Link href={`/lancamentos?centro=${p.id}`} className="mt-2 inline-block text-xs font-medium text-primary">Ver lançamentos ({t.count})</Link>

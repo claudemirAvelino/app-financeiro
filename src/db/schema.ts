@@ -181,6 +181,10 @@ export const centers = pgTable(
     // Projeto: quanto da obra/viagem já foi executado (0 a 100), informado à mão.
     progress: integer("progress"),
     notes: text("notes"),
+    // Projeto em sociedade: quem divide, a parte dele (em centésimos de %) e o que ele pagou direto, fora das contas daqui.
+    partnerName: text("partner_name"),
+    partnerShareBps: integer("partner_share_bps"),
+    partnerPaid: integer("partner_paid"),
     done: boolean("done").notNull().default(false),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
