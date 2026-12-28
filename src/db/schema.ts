@@ -185,6 +185,9 @@ export const centers = pgTable(
     partnerName: text("partner_name"),
     partnerShareBps: integer("partner_share_bps"),
     partnerPaid: integer("partner_paid"),
+    // Projeto de revenda: preço de venda. Sem data de venda é só estimativa; com data, foi vendido.
+    salePrice: integer("sale_price"),
+    soldOn: date("sold_on"),
     done: boolean("done").notNull().default(false),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },

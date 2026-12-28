@@ -147,7 +147,13 @@ export async function saveCenter(_: FormState, fd: FormData): Promise<FormState>
   if (share !== null && !(share > 0 && share < 100)) return { error: "A parte do sócio deve ficar entre 0 e 100%." };
   const partnerPaid = partnerName ? money("partnerPaid") : null;
   if (partnerName && str(fd, "partnerPaid") && (partnerPaid === null || partnerPaid < 0)) return { error: "Valor pago pelo sócio inválido." };
+  const salePrice = kind === "project" ? money("salePrice") : null;
+  if (kind === "project" && str(fd, "salePrice") && (salePrice === null || salePrice < 0)) return { error: "Preço de venda inválido." };
+  const soldOn = kind === "project" ? str(fd, "soldOn") || null : null;
+  if (soldOn && (!isISODate(soldOn) || soldOn > todayISO())) return { error: "Data da venda inválida." };
+  if (soldOn && !salePrice) return { error: "Informe o preço de venda." };
   const values = {
+    salePrice: salePrice || null, soldOn,
     partnerName, partnerShareBps: share === null ? null : Math.round(share * 100), partnerPaid: partnerPaid || null,
     name, kind: kind as "center" | "project", budget: budget || null, startDate, endDate,
     progress: kind === "project" ? progress : null, notes: str(fd, "notes").slice(0, 2000) || null, done: fd.get("done") === "on",
