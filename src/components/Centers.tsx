@@ -9,6 +9,7 @@ import { useFormAction } from "./useFormAction";
 export type CenterData = {
   id: string; name: string; kind: "center" | "project"; budget: number | null; startDate: string | null;
   endDate: string | null; progress: number | null; notes: string | null; done: boolean;
+  partnerName: string | null; partnerShareBps: number | null; partnerPaid: number | null;
 };
 
 export function CenterButton({ center, kind, className = "btn btn-primary", children }: { center?: CenterData; kind: "center" | "project"; className?: string; children: React.ReactNode }) {
@@ -55,6 +56,24 @@ function CenterDialog({ center, kind, onClose }: { center?: CenterData; kind: "c
               <label className="label" htmlFor="ct-progress">Quanto já foi executado (%, pela sua avaliação)</label>
               <input id="ct-progress" name="progress" type="number" min={0} max={100} className="input" defaultValue={center?.progress ?? ""} />
             </div>
+            <fieldset className="rounded-xl border border-border p-3">
+              <legend className="px-1 text-xs text-muted">Em sociedade (opcional)</legend>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="col-span-2">
+                  <label className="label" htmlFor="ct-partner">Quem divide com você</label>
+                  <input id="ct-partner" name="partnerName" className="input" maxLength={40} defaultValue={center?.partnerName ?? ""} placeholder="Ex.: Meu pai" />
+                </div>
+                <div>
+                  <label className="label" htmlFor="ct-share">Parte dele (%)</label>
+                  <input id="ct-share" name="partnerShare" className="input" inputMode="decimal" defaultValue={center?.partnerShareBps ? String(center.partnerShareBps / 100).replace(".", ",") : ""} placeholder="50" />
+                </div>
+                <div>
+                  <label className="label" htmlFor="ct-ppaid">Pago direto por ele (R$)</label>
+                  <input id="ct-ppaid" name="partnerPaid" className="input" inputMode="decimal" defaultValue={center?.partnerPaid ? centsToInput(center.partnerPaid) : ""} placeholder="0,00" />
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-muted">O que ele pagou sem passar pelas suas contas entra no custo total do projeto.</p>
+            </fieldset>
           </>
         )}
         <div>

@@ -628,3 +628,13 @@ test("remainingInParts: abate o recebido e encerra com diferença de arredondame
   assert.equal(remainingInParts(2350000, 2340000), 0); // faltam R$ 100: menos de 1%
   assert.equal(remainingInParts(2350000, 2600000), 0);
 });
+
+test("projeto em sociedade: custo total, parte de cada um e acerto", async () => {
+  const { partnership } = await import("../src/lib/partnership");
+  // Saiu das minhas contas 22.896,64; o sócio mandou 10.000 e pagou 270 direto.
+  const p = partnership({ paid: 2289664, income: 0, back: 1000000, partnerPaid: 27000, shareBps: 5000 });
+  assert.deepEqual(p, { total: 2316664, theirs: 1158332, mine: 1158332, theirPaid: 1027000, owed: 131332 });
+  // Sócio que pagou além da parte dele fica com crédito; estorno reduz o custo total.
+  assert.equal(partnership({ paid: 100000, income: 20000, back: 70000, partnerPaid: 0, shareBps: 5000 }).owed, -30000);
+  assert.equal(partnership({ paid: 100000, income: 0, back: 0, partnerPaid: 0, shareBps: 2500 }).mine, 75000);
+});

@@ -141,7 +141,14 @@ export async function saveCenter(_: FormState, fd: FormData): Promise<FormState>
   if (startDate && endDate && endDate < startDate) return { error: "O fim não pode ser antes do início." };
   const progress = str(fd, "progress") ? int(str(fd, "progress"), 0, 100) : null;
   if (str(fd, "progress") && progress === null) return { error: "Execução deve ser de 0 a 100." };
+  // Sociedade só existe em projeto, e só com o nome do sócio informado.
+  const partnerName = kind === "project" ? str(fd, "partnerName").slice(0, 40) || null : null;
+  const share = partnerName ? Number(str(fd, "partnerShare").replace(",", ".") || "50") : null;
+  if (share !== null && !(share > 0 && share < 100)) return { error: "A parte do sócio deve ficar entre 0 e 100%." };
+  const partnerPaid = partnerName ? money("partnerPaid") : null;
+  if (partnerName && str(fd, "partnerPaid") && (partnerPaid === null || partnerPaid < 0)) return { error: "Valor pago pelo sócio inválido." };
   const values = {
+    partnerName, partnerShareBps: share === null ? null : Math.round(share * 100), partnerPaid: partnerPaid || null,
     name, kind: kind as "center" | "project", budget: budget || null, startDate, endDate,
     progress: kind === "project" ? progress : null, notes: str(fd, "notes").slice(0, 2000) || null, done: fd.get("done") === "on",
   };
