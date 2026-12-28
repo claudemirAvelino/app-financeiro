@@ -16,7 +16,7 @@ const spec = {
   openapi: "3.1.0",
   info: {
     title: "Meu Financeiro — API",
-    version: "1.9.0",
+    version: "1.10.0",
     description:
       "Valores sempre em centavos inteiros (R$ 12,34 = 1234). Datas AAAA-MM-DD, meses AAAA-MM, fuso America/Sao_Paulo. " +
       "A API só registra dados; não faz pagamentos. Editar e excluir lançamentos exige permissão write, respeita mês fechado e fica na auditoria. " +
@@ -66,8 +66,8 @@ const spec = {
     "/api/v1/centers/{id}": {
       parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
       patch: {
-        summary: "Altera a sociedade e as anotações de um projeto",
-        description: "Permissão: write. Campos: notes, partnerName (null desfaz a sociedade), partnerPercent (parte do sócio), partnerPaidCents (total pago direto por ele).",
+        summary: "Altera a sociedade, a venda e as anotações de um projeto",
+        description: "Permissão: write. Campos: notes, partnerName (null desfaz a sociedade), partnerPercent (parte do sócio), partnerPaidCents (total pago direto por ele), salePriceCents (preço de venda) e soldOn (data da venda; sem ela o preço é estimativa).",
         requestBody: { required: true, content: json({ type: "object" }, { partnerName: "Sócio", partnerPercent: 50, partnerPaidCents: 27000 }) },
         responses: { ...ok("Projeto alterado."), "400": error("Campo inválido."), "404": error("Projeto não encontrado.") },
       },

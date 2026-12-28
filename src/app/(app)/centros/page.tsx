@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { transactions } from "@/db/schema";
+import { centers, transactions } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { formatDate, formatMonth, monthOf, todayISO } from "@/lib/dates";
-import { partnership } from "@/lib/partnership";
+import { partnership, saleResult } from "@/lib/partnership";
 import { getCenters } from "@/lib/queries";
 import { CenterButton } from "@/components/Centers";
 import { Empty, Money, PageHeader, Progress } from "@/components/ui";
@@ -16,9 +16,11 @@ const formatShare = (bps: number) => `${String(bps / 100).replace(".", ",")}%`;
 // Dinheiro posto num bem (compra do carro para revenda, reforma) é transferência para a conta do bem,
 // mas é custo do projeto; o que volta do bem para a conta (parte do sócio) entra como devolução.
 const ASSET = (id: typeof transactions.accountId | typeof transactions.toAccountId) => sql`(select a.type from accounts a where a.id = ${id}) = 'asset'`;
-const COST = sql`(${transactions.type} = 'expense' or (${transactions.type} = 'transfer' and ${ASSET(transactions.toAccountId)}))`;
-const INCOME = sql`${transactions.type} = 'income'`;
-const BACK = sql`(${transactions.type} = 'transfer' and ${ASSET(transactions.accountId)})`;
+// Depois da venda, o que entra é o dinheiro dela e o que vai para o bem é acerto com o sócio: nada disso muda o custo.
+const BEFORE_SALE = sql`(${centers.soldOn} is null or ${transactions.date} < ${centers.soldOn})`;
+const COST = sql`(${transactions.type} = 'expense' or (${transactions.type} = 'transfer' and ${ASSET(transactions.toAccountId)} and ${BEFORE_SALE}))`;
+const INCOME = sql`(${transactions.type} = 'income' and ${BEFORE_SALE})`;
+const BACK = sql`(${transactions.type} = 'transfer' and ${ASSET(transactions.accountId)} and ${BEFORE_SALE})`;
 
 export default async function CentersPage() {
   const user = await requireUser();
@@ -38,6 +40,7 @@ export default async function CentersPage() {
         count: sql<number>`count(*)::int`,
       })
       .from(transactions)
+      .innerJoin(centers, eq(centers.id, transactions.centerId))
       .where(and(eq(transactions.householdId, user.householdId), isNotNull(transactions.centerId)))
       .groupBy(transactions.centerId),
   ]);
@@ -45,7 +48,7 @@ export default async function CentersPage() {
     const t = totals.find((x) => x.centerId === id);
     return { month: Number(t?.month ?? 0), year: Number(t?.year ?? 0), paid: Number(t?.paid ?? 0), pending: Number(t?.pending ?? 0), income: Number(t?.income ?? 0), back: Number(t?.back ?? 0), count: t?.count ?? 0 };
   };
-  const centers = list.filter((c) => c.kind === "center");
+  const costCenters = list.filter((c) => c.kind === "center");
   const projects = list.filter((c) => c.kind === "project");
   return (
     <>
@@ -60,11 +63,11 @@ export default async function CentersPage() {
       </p>
 
       <h2 className="h2 mb-2">Centros de custo</h2>
-      {centers.length === 0 ? (
+      {costCenters.length === 0 ? (
         <Empty>Nenhum centro de custo. Crie um para a casa, para cada veículo, para cada animal…</Empty>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {centers.map((c) => {
+          {costCenters.map((c) => {
             const t = of(c.id);
             return (
               <li key={c.id} className={`card ${c.done ? "opacity-60" : ""}`}>
@@ -94,6 +97,7 @@ export default async function CentersPage() {
             const t = of(p.id);
             // Sociedade: o que voltou do bem para a conta é a parte que o sócio já mandou, não devolução.
             const shared = p.partnerName && p.partnerShareBps ? partnership({ paid: t.paid, income: t.income, back: t.back, partnerPaid: p.partnerPaid ?? 0, shareBps: p.partnerShareBps }) : null;
+            const result = p.salePrice ? saleResult({ sale: p.salePrice, total: shared?.total ?? t.paid - t.income - t.back, shareBps: shared ? p.partnerShareBps! : 0, theirPaid: shared?.theirPaid ?? 0 }) : null;
             const refunds = t.income + (shared ? 0 : t.back);
             const spent = t.paid - t.income - t.back;
             const committed = spent + t.pending;
@@ -134,6 +138,28 @@ export default async function CentersPage() {
                       {p.partnerName} já colocou <Money cents={shared.theirPaid} />
                       {p.partnerPaid ? <> (<Money cents={p.partnerPaid} /> pagos direto por ele)</> : null}; você colocou <Money cents={spent} /> do seu bolso.
                     </p>
+                  </div>
+                )}
+                {result && (
+                  <div className="mt-3 rounded-xl bg-surface-2 p-3">
+                    <p className="text-xs text-muted">{p.soldOn ? `Vendido em ${formatDate(p.soldOn)}` : "Se vender por este preço (estimativa)"}</p>
+                    <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+                      <div><dt className="text-xs text-muted">Venda</dt><dd className="font-semibold"><Money cents={p.salePrice!} /></dd></div>
+                      <div><dt className="text-xs text-muted">{result.profit < 0 ? "Prejuízo" : "Lucro"}</dt><dd className="font-semibold"><Money cents={result.profit} signed /></dd></div>
+                      {shared && (
+                        <>
+                          <div><dt className="text-xs text-muted">Sua parte</dt><dd className="font-semibold"><Money cents={result.mine} signed /></dd></div>
+                          <div><dt className="text-xs text-muted">Parte de {p.partnerName}</dt><dd className="font-semibold"><Money cents={result.theirs} signed /></dd></div>
+                        </>
+                      )}
+                    </dl>
+                    {shared && (
+                      <p className="mt-2 text-xs text-muted">
+                        {result.toPartner >= 0
+                          ? <>Se o dinheiro da venda cair na sua conta, <Money cents={result.toPartner} /> são de {p.partnerName}: o que ele colocou mais a parte dele no resultado.</>
+                          : <>Mesmo com a venda, {p.partnerName} ainda te deve <Money cents={-result.toPartner} />.</>}
+                      </p>
+                    )}
                   </div>
                 )}
                 {p.budget ? <div className="mt-3"><Progress value={committed} max={p.budget} tone={committed > p.budget ? "expense" : committed > p.budget * 0.9 ? "warning" : "primary"} /></div> : null}

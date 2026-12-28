@@ -10,6 +10,7 @@ export type CenterData = {
   id: string; name: string; kind: "center" | "project"; budget: number | null; startDate: string | null;
   endDate: string | null; progress: number | null; notes: string | null; done: boolean;
   partnerName: string | null; partnerShareBps: number | null; partnerPaid: number | null;
+  salePrice: number | null; soldOn: string | null;
 };
 
 export function CenterButton({ center, kind, className = "btn btn-primary", children }: { center?: CenterData; kind: "center" | "project"; className?: string; children: React.ReactNode }) {
@@ -73,6 +74,20 @@ function CenterDialog({ center, kind, onClose }: { center?: CenterData; kind: "c
                 </div>
               </div>
               <p className="mt-2 text-xs text-muted">O que ele pagou sem passar pelas suas contas entra no custo total do projeto.</p>
+            </fieldset>
+            <fieldset className="rounded-xl border border-border p-3">
+              <legend className="px-1 text-xs text-muted">Venda (opcional)</legend>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label" htmlFor="ct-sale">Preço de venda (R$)</label>
+                  <input id="ct-sale" name="salePrice" className="input" inputMode="decimal" defaultValue={center?.salePrice ? centsToInput(center.salePrice) : ""} placeholder="0,00" />
+                </div>
+                <div>
+                  <label className="label" htmlFor="ct-sold">Vendido em</label>
+                  <input id="ct-sold" name="soldOn" type="date" className="input" defaultValue={center?.soldOn ?? ""} />
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-muted">Sem a data, o preço é só uma estimativa para ver o lucro esperado.</p>
             </fieldset>
           </>
         )}

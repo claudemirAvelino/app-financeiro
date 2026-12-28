@@ -638,3 +638,13 @@ test("projeto em sociedade: custo total, parte de cada um e acerto", async () =>
   assert.equal(partnership({ paid: 100000, income: 20000, back: 70000, partnerPaid: 0, shareBps: 5000 }).owed, -30000);
   assert.equal(partnership({ paid: 100000, income: 0, back: 0, partnerPaid: 0, shareBps: 2500 }).mine, 75000);
 });
+
+test("lucro da revenda: divisão, acerto com o sócio e prejuízo", async () => {
+  const { saleResult } = await import("../src/lib/partnership");
+  const r = saleResult({ sale: 3182000, total: 2440664, shareBps: 5000, theirPaid: 1151000 });
+  assert.deepEqual(r, { profit: 741336, theirs: 370668, mine: 370668, toPartner: 1521668 });
+  // O que sobra para mim cobre o que coloquei mais a minha parte do lucro.
+  assert.equal(3182000 - r.toPartner, 1289664 + r.mine);
+  assert.equal(saleResult({ sale: 2000000, total: 2440664, shareBps: 5000, theirPaid: 1151000 }).mine, -220332);
+  assert.equal(saleResult({ sale: 100, total: 40, shareBps: 0, theirPaid: 0 }).mine, 60);
+});
